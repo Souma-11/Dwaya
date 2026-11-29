@@ -1,59 +1,139 @@
-# Diagrammes UML Dwaya - Phase 0 (Dev 3 : F2, F3 & F5)
+# Modèle de données Dwaya et flux prévus
 
-## 1. Diagramme de classes
+Le diagramme de classes décrit les tables actuellement définies dans
+[`../src/db/schema.sql`](../src/db/schema.sql). Les noms de tables et de
+colonnes correspondent aux identifiants PostgreSQL réels. Les séquences
+ci-dessous sont des parcours de cadrage et ne décrivent pas des routes déjà
+disponibles, sauf mention explicite.
+
+## 1. Tables implémentées
+
 ```mermaid
 classDiagram
-  class Utilisateur { +UUID id; +String nom; +String email; +RoleUtilisateur role; +Boolean consentementRgpd }
-  class Pharmacie { +UUID id; +String nom; +String adresse; +String horaires; +Double latitude; +Double longitude }
-  class Medicament { +UUID id; +String nom; +String dosage; +String forme }
-  class StockPharmacie { +StatutStock statutDeclare; +DateTime verifieLe; +calculerStatutEffectif() StatutStock }
-  class Ordonnance { +UUID id; +String medecin; +Date dateOrdonnance; +String note; +String mimeType; +Integer tailleOctets; +ByteArray photoData }
-  Utilisateur "1" --> "0..*" Ordonnance : possede >
-  Pharmacie "1" *-- "0..*" StockPharmacie : detient >
-  Medicament "1" <-- "0..*" StockPharmacie : concerne >
+  class utilisateurs {
+    UUID id PK
+    TEXT nom
+    TEXT email UK
+    TEXT mot_de_passe_hash
+    user_role role
+    BOOLEAN consentement_rgpd
+    TEXT fcm_token
+    UUID pharmacie_id FK
+    TIMESTAMPTZ cree_le
+  }
+  class pharmacies {
+    UUID id PK
+    TEXT nom
+    TEXT adresse
+    TEXT horaires
+    DOUBLE_PRECISION latitude
+    DOUBLE_PRECISION longitude
+    TIMESTAMPTZ cree_le
+  }
+  class medicaments {
+    UUID id PK
+    TEXT nom
+    TEXT dosage
+    TEXT forme
+  }
+  class stocks {
+    UUID pharmacie_id PK, FK
+    UUID medicament_id PK, FK
+    stock_statut statut
+    TIMESTAMPTZ verifie_le
+  }
+  class prises {
+    UUID id PK
+    UUID patient_id FK
+    UUID serie_id
+    TEXT medicament_nom
+    TEXT dosage
+    TIMESTAMPTZ heure_prevue
+    prise_statut statut
+    BOOLEAN rappel_actif
+    TIMESTAMPTZ rappel_verrouille_le
+    TIMESTAMPTZ rappel_envoye_le
+    INT rappel_tentatives
+  }
+  class ordonnances {
+    UUID id PK
+    UUID patient_id FK
+    VARCHAR medecin
+    DATE date_ordonnance
+    TEXT note
+    VARCHAR mime_type
+    INT taille_octets
+    BYTEA photo_data
+    TIMESTAMPTZ cree_le
+  }
+  class liens_aidant {
+    UUID id PK
+    UUID patient_id FK
+    UUID aidant_id UK, FK
+    lien_statut statut
+    TIMESTAMPTZ cree_le
+  }
+  pharmacies "1" <-- "0..*" utilisateurs : pharmacie_id
+  utilisateurs "1" <-- "0..*" prises : patient_id
+  utilisateurs "1" <-- "0..*" ordonnances : patient_id
+  utilisateurs "1" <-- "0..*" liens_aidant : patient_id
+  utilisateurs "1" <-- "0..1" liens_aidant : aidant_id
+  pharmacies "1" <-- "0..*" stocks : pharmacie_id
+  medicaments "1" <-- "0..*" stocks : medicament_id
 ```
 
-## 2. Sequence - Recherche & Carte OSM (F2 + F3)
+## 2. Authentification actuellement implémentée
+
 ```mermaid
 sequenceDiagram
-  actor Salma
+  actor Client
+  participant API
+  participant DB as PostgreSQL
+  Client->>API: POST /api/auth/register ou /api/auth/login
+  API->>DB: Créer ou rechercher utilisateur dans utilisateurs
+  DB-->>API: Données utilisateur
+  API-->>Client: 201 ou 200 avec JWT et utilisateur sans hash
+  Client->>API: PUT /api/auth/fcm-token avec Bearer JWT
+  API->>DB: Mettre à jour utilisateurs.fcm_token
+  API-->>Client: 204 No Content
+  Client->>API: POST /api/auth/logout avec Bearer JWT
+  API->>DB: Effacer utilisateurs.fcm_token
+  API-->>Client: 204 No Content
+```
+
+## 3. Parcours prévus, non implémentés
+
+Les séquences de recherche locale, carte OpenStreetMap et gestion des photos
+d'ordonnance restent des parcours de conception. Les routes de recherche
+`/api/recherche` et d'ordonnances `/api/ordonnances` mentionnées ci-dessous
+n'existent pas dans le backend actuel; elles ne doivent pas être considérées
+comme un contrat API livré.
+
+### Recherche et carte OSM (prévu)
+
+```mermaid
+sequenceDiagram
+  actor Patient
   participant App
   participant GPS
-  participant API
+  participant API prévue
   participant MapsApp
-  Salma->>App: Recherche medicament (Doliprane)
-  App->>GPS: Demande position (ACCESS_FINE_LOCATION)
-  alt GPS autorise
-    GPS-->>App: Coordonnees (lat, lng)
-    App->>API: GET /api/recherche?q=Doliprane&lat=...&lng=...
-    API-->>App: 200 OK (fraicheur 4h, tri distanceKm)
-  else GPS refuse ou indisponible
-    GPS-->>App: Refus / Timeout
-    App->>API: GET /api/recherche?q=Doliprane
-    API-->>App: 200 OK (gpsActif false, distanceKm null, tri statut)
-  end
-  Salma->>App: Ouvre carte OSM et touche Itineraire
-  App->>MapsApp: Linking.openURL("geo:lat,lng?q=...")
+  Patient->>App: Recherche médicament
+  App->>GPS: Demande de position
+  GPS-->>App: Coordonnées ou refus
+  App->>API prévue: GET /api/recherche (route à créer)
+  API prévue-->>App: Résultats à définir
+  App->>MapsApp: Ouverture de l'itinéraire (si souhaité)
 ```
 
-## 3. Sequence - Ordonnances privees (F5)
+### Ordonnances privées (prévu)
+
 ```mermaid
 sequenceDiagram
-  actor Salma
+  actor Patient
   participant App
-  participant API
-  Salma->>App: Photo + medecin + date + note
-  App->>App: Compresse image (<= 2 Mo, JPEG/PNG/WEBP)
-  App->>API: POST /api/ordonnances (multipart/form-data + JWT)
-  API-->>App: 201 Created (stockage BYTEA, sans binaire)
-  Salma->>App: Liste ses ordonnances
-  App->>API: GET /api/ordonnances (JWT)
-  API-->>App: 200 OK (metadonnees uniquement, sans BYTEA)
-  Salma->>App: Ouvre photo ordonnance
-  App->>API: GET /api/ordonnances/:id/photo (JWT)
-  alt patient_id == req.user.id
-    API-->>App: 200 OK (flux binaire image)
-  else Autre utilisateur (Test SEC-05)
-    API-->>App: 403 Forbidden
-  end
+  participant API prévue
+  Patient->>App: Sélection d'une photo et métadonnées
+  App->>API prévue: Opération ordonnance (route à créer)
+  API prévue-->>App: Réponse à définir
 ```
