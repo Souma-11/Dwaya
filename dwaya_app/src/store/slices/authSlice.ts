@@ -15,7 +15,7 @@ const initialState: AuthState = {
 };
 
 const messageFrom = (err: any, fallback: string): string =>
-  err?.response?.data?.message ?? (err instanceof Error && err.message ? err.message : fallback);
+  err?.response?.data?.error ?? err?.response?.data?.message ?? (err instanceof Error && err.message ? err.message : fallback);
 
 export const login = createAsyncThunk<Session, LoginPayload, {rejectValue: string}>(
   'auth/login',

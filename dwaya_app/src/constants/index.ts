@@ -27,7 +27,7 @@ export const API_BASE_URL = __DEV__
  * l'API F1 de Dev 1 (POST /auth/register, POST /auth/login) n'est pas déployée.
  * Passer à `false` dès que Dev 1 livre l'API.
  */
-export const USE_MOCK_AUTH = true;
+export const USE_MOCK_AUTH = false;
 
 /**
  * Stock simulé en local (8 médicaments, pharmacie de Dr Sami) tant que l'API F6 de Dev 1

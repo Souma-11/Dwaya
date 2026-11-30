@@ -3,7 +3,7 @@
 //   non connecté → Connexion (Écran 1) / Inscription (Écran 2)
 //   PHARMACIEN   → Espace Pharmacien (Écran 8)
 //   AIDANT       → Planning partagé (Écran 9, Phase 2 – provisoire)
-//   PATIENT      → Accueil patient (Écrans 3 à 7, autres membres – provisoire)
+//   PATIENT      → Accueil patient (Recherche F2, Carte F3, Ordonnances F5)
 // ============================================================
 import React from 'react';
 import {NavigationContainer} from '@react-navigation/native';
@@ -13,6 +13,7 @@ import SplashScreen from '../screens/SplashScreen';
 import ConnexionScreen from '../screens/auth/ConnexionScreen';
 import InscriptionScreen from '../screens/auth/InscriptionScreen';
 import EspacePharmacienScreen from '../screens/pharmacien/EspacePharmacienScreen';
+import EspacePatientScreen from '../screens/patient/EspacePatientScreen';
 import EspaceEnConstructionScreen from '../screens/shared/EspaceEnConstructionScreen';
 
 export type RootStackParamList = {
@@ -24,13 +25,6 @@ export type RootStackParamList = {
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
-
-const PatientHome: React.FC = () => (
-  <EspaceEnConstructionScreen
-    titre="Espace Patient"
-    detail="Recherche (Écran 3), carte (Écran 4), planning (Écran 5), ordonnances (Écran 6) et partage (Écran 7) seront branchés ici par l'équipe."
-  />
-);
 
 const AidantHome: React.FC = () => (
   <EspaceEnConstructionScreen
@@ -59,7 +53,7 @@ const AppNavigator: React.FC = () => {
         ) : user.role === 'AIDANT' ? (
           <Stack.Screen name="PlanningPartage" component={AidantHome} />
         ) : (
-          <Stack.Screen name="AccueilPatient" component={PatientHome} />
+          <Stack.Screen name="AccueilPatient" component={EspacePatientScreen} />
         )}
       </Stack.Navigator>
     </NavigationContainer>
