@@ -2,6 +2,8 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import authRoutes from './routes/authRoutes';
+import ordonnancesRoutes from './routes/ordonnancesRoutes';
+import searchRoutes from './routes/searchRoutes';
 import { errorHandler } from './middlewares/errorHandler';
 
 const app = express();
@@ -15,6 +17,8 @@ app.get('/health', (_req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/recherche', searchRoutes);
+app.use('/api/ordonnances', ordonnancesRoutes);
 app.use(errorHandler);
 
 export default app;
