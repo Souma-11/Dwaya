@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1007076763643",
+    "project_id": "dwaya-b4e22",
+    "storage_bucket": "dwaya-b4e22.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1007076763643:android:5c4fe6492b6040dc658d5e",
+        "android_client_info": {
+          "package_name": "com.dwaya.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDztDYrENhz1VcVMoZ507rXrAOe8UwxpbM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
