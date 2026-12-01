@@ -34,7 +34,7 @@ export const USE_MOCK_AUTH = false;
  * (GET /stock/:pharmId, PUT /stock/:pharmId/:medId) n'est pas déployée.
  * Passer à `false` en même temps que USE_MOCK_AUTH.
  */
-export const USE_MOCK_STOCK = true;
+export const USE_MOCK_STOCK = false;
 
 /** Seuil de fraîcheur appliqué côté serveur : au-delà, DISPONIBLE et RUPTURE deviennent A_CONFIRMER pour les patients. */
 export const STALE_AFTER_HOURS = 4;
