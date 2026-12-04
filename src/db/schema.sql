@@ -94,3 +94,13 @@ CREATE TABLE IF NOT EXISTS liens_aidant (
 CREATE INDEX IF NOT EXISTS idx_medicaments_nom ON medicaments(nom);
 CREATE INDEX IF NOT EXISTS idx_prises_heure_statut ON prises(heure_prevue, statut);
 CREATE INDEX IF NOT EXISTS idx_stocks_verifie_le ON stocks(verifie_le);
+CREATE TABLE IF NOT EXISTS fcm_tokens (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+  fcm_token TEXT NOT NULL UNIQUE,
+  plateforme TEXT NOT NULL DEFAULT 'android',
+  cree_le TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  mis_a_jour_le TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_fcm_tokens_user_id ON fcm_tokens(user_id);

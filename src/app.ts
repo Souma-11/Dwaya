@@ -5,6 +5,7 @@ import authRoutes from './routes/authRoutes';
 import ordonnancesRoutes from './routes/ordonnancesRoutes';
 import searchRoutes from './routes/searchRoutes';
 import stockRoutes from './routes/stockRoutes';
+import fcmRoutes from './routes/fcmRoutes';
 import { errorHandler } from './middlewares/errorHandler';
 
 const app = express();
@@ -21,6 +22,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/recherche', searchRoutes);
 app.use('/api/ordonnances', ordonnancesRoutes);
 app.use('/api/stock', stockRoutes);
+app.use('/api/fcm', fcmRoutes);
 app.use(errorHandler);
 
 export default app;

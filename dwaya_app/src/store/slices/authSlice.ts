@@ -3,6 +3,7 @@
 // ============================================================
 import {createSlice, createAsyncThunk, PayloadAction} from '@reduxjs/toolkit';
 import {authService} from '../../services/authService';
+import {arreterSessionFcm} from '../../fcm/session';
 import {AuthState, LoginPayload, RegisterPayload, Session} from '../../types';
 
 const initialState: AuthState = {
@@ -40,6 +41,7 @@ export const register = createAsyncThunk<Session, RegisterPayload, {rejectValue:
 );
 
 export const logout = createAsyncThunk('auth/logout', async () => {
+  await arreterSessionFcm();
   await authService.logout();
 });
 
