@@ -24,6 +24,12 @@ export function setDwayaAuthToken(token: string | null): void {
   DWAYA_API_CONFIG.authToken = token;
 }
 
+export function getDwayaAuthHeaders(): Record<string, string> {
+  return DWAYA_API_CONFIG.authToken
+    ? {Authorization: `Bearer ${DWAYA_API_CONFIG.authToken}`}
+    : {};
+}
+
 async function ensureAuthToken(): Promise<string> {
   if (DWAYA_API_CONFIG.authToken) {
     return DWAYA_API_CONFIG.authToken;
@@ -125,6 +131,16 @@ export async function searchMedications(params: {
   return enrichAndSortStocks(rawList, params.userLocation, params.gpsActif);
 }
 
+function mapOrdonnanceFromApi(raw: any): Ordonnance {
+  const resolvedUri =
+    raw.imageUri ||
+    (raw.photoUrl ? `${DWAYA_API_CONFIG.baseUrl}${raw.photoUrl}` : '');
+  return {
+    ...raw,
+    imageUri: resolvedUri,
+  };
+}
+
 export async function getPrescriptions(): Promise<Ordonnance[]> {
   await ensureAuthToken();
   const response = await fetch(`${DWAYA_API_CONFIG.baseUrl}/api/ordonnances`, {
@@ -142,7 +158,8 @@ export async function getPrescriptions(): Promise<Ordonnance[]> {
   }
 
   const payload = await response.json();
-  return Array.isArray(payload) ? payload : payload.ordonnances ?? [];
+  const list = Array.isArray(payload) ? payload : payload.ordonnances ?? [];
+  return list.map(mapOrdonnanceFromApi);
 }
 
 export async function createPrescription(input: CreateOrdonnanceInput): Promise<Ordonnance> {
@@ -211,7 +228,8 @@ export async function createPrescription(input: CreateOrdonnanceInput): Promise<
     throw new Error(serverMsg);
   }
 
-  return (await response.json()) as Ordonnance;
+  const created = await response.json();
+  return mapOrdonnanceFromApi(created);
 }
 
 export async function deletePrescription(id: string): Promise<void> {
@@ -231,5 +249,195 @@ export async function deletePrescription(id: string): Promise<void> {
 
   if (!response.ok) {
     throw new Error(`Impossible de supprimer l’ordonnance (${response.status})`);
+  }
+}
+
+// ============================================================
+// F4 : Planning et rappels Patient (Écran 5)
+// ============================================================
+export type StatutPrise = 'PREVU' | 'A_PRENDRE' | 'PRIS';
+
+export interface PrisePatient {
+  id: string;
+  serieId: string;
+  medicamentNom: string;
+  dosage: string;
+  heurePrevue: string;
+  dateTunis: string;
+  heureTunis: string;
+  statut: StatutPrise;
+  rappelActif: boolean;
+  rappelEnvoyeLe: string | null;
+}
+
+export interface SerieTraitement {
+  serieId: string;
+  medicamentNom: string;
+  dosage: string;
+  heureTunis: string;
+  dateDebut: string;
+  dateFin: string;
+  totalPrises: number;
+  prisesEffectuees: number;
+  estTerminee: boolean;
+}
+
+export interface PlanningPatientResponse {
+  prises: PrisePatient[];
+  series: SerieTraitement[];
+}
+
+export async function getPlanningPatient(): Promise<PlanningPatientResponse> {
+  await ensureAuthToken();
+  const response = await fetch(`${DWAYA_API_CONFIG.baseUrl}/api/prises`, {
+    method: 'GET',
+    headers: buildAuthHeaders(),
+  });
+
+  if (response.status === 401) {
+    await clearStoredSession();
+    throw new Error('Session expirée. Veuillez vous reconnecter.');
+  }
+
+  if (!response.ok) {
+    throw new Error(`Impossible de charger votre planning (${response.status})`);
+  }
+
+  return (await response.json()) as PlanningPatientResponse;
+}
+
+export async function createSerieTraitement(input: {
+  medicamentNom: string;
+  dosage: string;
+  heure: string;
+  rappelActif?: boolean;
+}): Promise<void> {
+  await ensureAuthToken();
+  const response = await fetch(`${DWAYA_API_CONFIG.baseUrl}/api/prises`, {
+    method: 'POST',
+    headers: buildAuthHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify(input),
+  });
+
+  if (!response.ok) {
+    let msg = `Impossible d’ajouter ce traitement (${response.status})`;
+    try {
+      const data = await response.json();
+      if (data?.error) msg = data.error;
+    } catch {}
+    throw new Error(msg);
+  }
+}
+
+export async function marquerPriseEffectuee(priseId: string): Promise<void> {
+  await ensureAuthToken();
+  const response = await fetch(
+    `${DWAYA_API_CONFIG.baseUrl}/api/prises/${encodeURIComponent(priseId)}`,
+    {
+      method: 'PATCH',
+      headers: buildAuthHeaders({'Content-Type': 'application/json'}),
+      body: JSON.stringify({statut: 'PRIS'}),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`Impossible de valider la prise (${response.status})`);
+  }
+}
+
+export async function supprimerPriseUnitaire(priseId: string): Promise<void> {
+  await ensureAuthToken();
+  const response = await fetch(
+    `${DWAYA_API_CONFIG.baseUrl}/api/prises/${encodeURIComponent(priseId)}`,
+    {
+      method: 'DELETE',
+      headers: buildAuthHeaders(),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`Impossible de supprimer la prise (${response.status})`);
+  }
+}
+
+export async function supprimerSerieTraitement(serieId: string): Promise<void> {
+  await ensureAuthToken();
+  const response = await fetch(
+    `${DWAYA_API_CONFIG.baseUrl}/api/prises/serie/${encodeURIComponent(serieId)}`,
+    {
+      method: 'DELETE',
+      headers: buildAuthHeaders(),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`Impossible de supprimer la série (${response.status})`);
+  }
+}
+
+// ============================================================
+// F7 : Partage Aidant côté Patient (Écran 7)
+// ============================================================
+export interface LienAidantPatient {
+  id: string;
+  statut: 'EN_ATTENTE' | 'ACCEPTE';
+  creeLe: string;
+  aidant: {
+    id: string;
+    nom: string;
+    email: string;
+  };
+}
+
+export async function getLiensAidantPatient(): Promise<LienAidantPatient[]> {
+  await ensureAuthToken();
+  const response = await fetch(`${DWAYA_API_CONFIG.baseUrl}/api/partage`, {
+    method: 'GET',
+    headers: buildAuthHeaders(),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Impossible de charger vos aidants (${response.status})`);
+  }
+
+  const data = await response.json();
+  return Array.isArray(data?.liens) ? data.liens : [];
+}
+
+export async function inviterAidantParEmail(
+  aidantEmail: string,
+): Promise<LienAidantPatient> {
+  await ensureAuthToken();
+  const response = await fetch(`${DWAYA_API_CONFIG.baseUrl}/api/partage/inviter`, {
+    method: 'POST',
+    headers: buildAuthHeaders({'Content-Type': 'application/json'}),
+    body: JSON.stringify({aidantEmail}),
+  });
+
+  if (!response.ok) {
+    let msg = `Invitation impossible (${response.status})`;
+    try {
+      const data = await response.json();
+      if (data?.error) msg = data.error;
+    } catch {}
+    throw new Error(msg);
+  }
+
+  const data = await response.json();
+  return data.lien as LienAidantPatient;
+}
+
+export async function revoquerLienAidant(lienId: string): Promise<void> {
+  await ensureAuthToken();
+  const response = await fetch(
+    `${DWAYA_API_CONFIG.baseUrl}/api/partage/${encodeURIComponent(lienId)}`,
+    {
+      method: 'DELETE',
+      headers: buildAuthHeaders(),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(`Impossible de révoquer cet aidant (${response.status})`);
   }
 }

@@ -19,6 +19,7 @@ import { WebView } from 'react-native-webview';
 import {
   createPrescription,
   deletePrescription,
+  getDwayaAuthHeaders,
   getPrescriptions,
 } from '../services/dwayaApi';
 import { DWAYA_COLORS } from '../types/pharmacy';
@@ -84,7 +85,7 @@ const PrescriptionMediaPreview: React.FC<{ uri: string; height: number }> = ({ u
 
   return (
     <View style={[styles.previewBox, { height }]}>
-      <Image source={{ uri }} resizeMode="contain" style={styles.imagePreview} />
+      <Image source={uri.startsWith('http') ? { uri, headers: getDwayaAuthHeaders() } : { uri }} resizeMode="contain" style={styles.imagePreview} />
     </View>
   );
 };

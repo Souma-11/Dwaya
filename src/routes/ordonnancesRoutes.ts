@@ -20,7 +20,7 @@ async function ensureTitreColumn(): Promise<void> {
   columnChecked = true;
 }
 
-function formatOrdonnanceRow(row: {
+function formatOrdonnanceMeta(row: {
   id: string;
   titre: string | null;
   medecin: string;
@@ -28,7 +28,6 @@ function formatOrdonnanceRow(row: {
   note: string | null;
   mime_type: string;
   taille_octets: number;
-  photo_data: Buffer;
   cree_le: Date | string;
 }) {
   const dateStr =
@@ -42,26 +41,59 @@ function formatOrdonnanceRow(row: {
     medecin: row.medecin || null,
     dateOrdonnance: dateStr,
     notes: row.note ?? null,
-    imageUri: `data:${row.mime_type};base64,${row.photo_data.toString('base64')}`,
+    photoUrl: `/api/ordonnances/${row.id}/photo`,
     mimeType: row.mime_type,
     tailleOctets: row.taille_octets,
     creeLe: new Date(row.cree_le).toISOString(),
   };
 }
 
-router.use(authenticateJWT, requireRole('PATIENT'));
+router.use(authenticateJWT);
 
-router.get('/', async (req, res, next) => {
+// Route dédiée authentifiée vérifiant strictement la propriété (SEC-05 -> 403 si autre utilisateur)
+router.get('/:id/photo', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const result = await pool.query<{
+      patient_id: string;
+      mime_type: string;
+      photo_data: Buffer;
+    }>(
+      'SELECT patient_id, mime_type, photo_data FROM ordonnances WHERE id = $1',
+      [id],
+    );
+
+    const row = result.rows[0];
+    if (!row) {
+      res.status(404).json({ error: 'Ordonnance introuvable.' });
+      return;
+    }
+
+    if (row.patient_id !== req.user!.id) {
+      res.status(403).json({ error: 'Accès interdit à cette ordonnance.' });
+      return;
+    }
+
+    res.setHeader('Content-Type', row.mime_type);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(200).send(row.photo_data);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Liste des ordonnances SANS charger les données binaires BYTEA (Plan.pdf §4)
+router.get('/', requireRole('PATIENT'), async (req, res, next) => {
   try {
     await ensureTitreColumn();
     const result = await pool.query(
-      `SELECT id, titre, medecin, date_ordonnance, note, mime_type, taille_octets, photo_data, cree_le
+      `SELECT id, titre, medecin, date_ordonnance, note, mime_type, taille_octets, cree_le
        FROM ordonnances
        WHERE patient_id = $1
        ORDER BY cree_le DESC`,
       [req.user!.id],
     );
-    res.status(200).json({ ordonnances: result.rows.map(formatOrdonnanceRow) });
+    res.status(200).json({ ordonnances: result.rows.map(formatOrdonnanceMeta) });
   } catch (error) {
     next(error);
   }
@@ -69,6 +101,7 @@ router.get('/', async (req, res, next) => {
 
 router.post(
   '/',
+  requireRole('PATIENT'),
   (req: Request, res: Response, next: NextFunction) => {
     const contentType = req.header('content-type') ?? '';
     if (!contentType.includes('multipart/form-data')) {
@@ -140,7 +173,7 @@ router.post(
         `INSERT INTO ordonnances
            (id, patient_id, titre, medecin, date_ordonnance, note, mime_type, taille_octets, photo_data)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         RETURNING id, titre, medecin, date_ordonnance, note, mime_type, taille_octets, photo_data, cree_le`,
+         RETURNING id, titre, medecin, date_ordonnance, note, mime_type, taille_octets, cree_le`,
         [
           id,
           req.user!.id,
@@ -154,14 +187,14 @@ router.post(
         ],
       );
 
-      res.status(201).json(formatOrdonnanceRow(inserted.rows[0]));
+      res.status(201).json(formatOrdonnanceMeta(inserted.rows[0]));
     } catch (error) {
       next(error);
     }
   },
 );
 
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', requireRole('PATIENT'), async (req, res, next) => {
   try {
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const deleted = await pool.query(
