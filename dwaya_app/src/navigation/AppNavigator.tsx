@@ -2,7 +2,7 @@
 // DWAYA – Navigation : Splash + routage par rôle (F1)
 //   non connecté → Connexion (Écran 1) / Inscription (Écran 2)
 //   PHARMACIEN   → Espace Pharmacien (Écran 8)
-//   AIDANT       → Planning partagé (Écran 9, Phase 2 – provisoire)
+//   AIDANT       → Planning partagé (Écran 9, F4)
 //   PATIENT      → Accueil patient (Recherche F2, Carte F3, Ordonnances F5)
 // ============================================================
 import React from 'react';
@@ -14,7 +14,7 @@ import ConnexionScreen from '../screens/auth/ConnexionScreen';
 import InscriptionScreen from '../screens/auth/InscriptionScreen';
 import EspacePharmacienScreen from '../screens/pharmacien/EspacePharmacienScreen';
 import EspacePatientScreen from '../screens/patient/EspacePatientScreen';
-import EspaceEnConstructionScreen from '../screens/shared/EspaceEnConstructionScreen';
+import EspaceAidantScreen from '../screens/aidant/EspaceAidantScreen';
 
 export type RootStackParamList = {
   Connexion: undefined;
@@ -25,13 +25,6 @@ export type RootStackParamList = {
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
-
-const AidantHome: React.FC = () => (
-  <EspaceEnConstructionScreen
-    titre="Planning partagé"
-    detail="L'Écran 9 (planning en lecture seule + carte d'acceptation du lien) sera développé en Phase 2."
-  />
-);
 
 const AppNavigator: React.FC = () => {
   const {isBootstrapped, isAuthenticated, user} = useAppSelector(s => s.auth);
@@ -51,7 +44,7 @@ const AppNavigator: React.FC = () => {
         ) : user.role === 'PHARMACIEN' ? (
           <Stack.Screen name="EspacePharmacien" component={EspacePharmacienScreen} />
         ) : user.role === 'AIDANT' ? (
-          <Stack.Screen name="PlanningPartage" component={AidantHome} />
+          <Stack.Screen name="PlanningPartage" component={EspaceAidantScreen} />
         ) : (
           <Stack.Screen name="AccueilPatient" component={EspacePatientScreen} />
         )}
