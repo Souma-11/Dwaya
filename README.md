@@ -23,12 +23,46 @@ running `psql` above explicitly is optional. The seed includes local demo
 accounts and resets the demo patient's medication schedule; do not use those
 accounts or the development secret in production.
 
-`DATABASE_URL` and `JWT_SECRET` can instead be set in the ignored `.env` file.
-`JWT_SECRET` must contain at least 32 characters. `PORT` is optional and
-defaults to `3000`.
+Copy `.env.example` to `.env` to configure the backend. `JWT_SECRET` must
+contain at least 32 characters. `CRON_SECRET` protects
+`POST /api/internal/cron/rappels`: it is mandatory when `NODE_ENV=production`
+and falls back to a development-only value otherwise. `PORT` defaults to
+`3000`. Set `FIREBASE_SERVICE_ACCOUNT_PATH` (or
+`GOOGLE_APPLICATION_CREDENTIALS`) to a Firebase service-account JSON file to
+switch push notifications from simulation to real FCM v1 delivery.
 
-The implemented health check is `GET /health`. Authentication endpoints are
-mounted under `/api/auth`: `POST /register`, `POST /login`, `PUT /fcm-token`,
-and `POST /logout`. The current database schema is in
-[`src/db/schema.sql`](src/db/schema.sql); the implemented API and exact table
-columns are documented in [`docs/contrat-api-F2-F5.md`](docs/contrat-api-F2-F5.md).
+Available endpoints:
+
+- `GET /health`
+- `/api/auth`: `POST /register`, `POST /login`, `PUT /fcm-token`, `POST /logout`
+- `/api/fcm`: `POST /token`, `DELETE /token`, `POST /test`
+- `/api/stock`: `GET /:pharmId`, `PUT /:pharmId/:medId` (pharmacien attaché)
+- `/api/recherche`: `GET /`
+- `/api/ordonnances`: `GET /`, `POST /`, `GET /:id/photo`, `DELETE /:id`
+- `/api/prises`: `GET /`, `POST /`, `PATCH /:id`, `DELETE /serie/:serieId`, `DELETE /:id`
+- `/api/partage` (patient): `GET /`, `POST /inviter`, `POST /:lienId/accepter`, `DELETE /:lienId`
+- `/api/aidant` (aidant): `GET /lien`, `POST /lien`, `POST /lien/:lienId/accepter`, `DELETE /lien/:lienId`, `GET /planning`, `POST /rappel`
+- `POST /api/internal/cron/rappels` (secret partagé)
+
+FCM tokens are registered and dissociated through one transactional path used
+by `/api/auth` and `/api/fcm`; logout removes every registered device token of
+the account. An aidant can only accept an invitation created by a patient; a
+link requested by an aidant stays `EN_ATTENTE` until the patient calls
+`POST /api/partage/:lienId/accepter`.
+
+The current database schema is in [`src/db/schema.sql`](src/db/schema.sql).
+Run `npm run test:security` after `npm install` to execute the five forbidden
+access checks SEC-01..SEC-05 against the compiled app.
+
+## Mobile
+
+From `dwaya_app/`: `npm install`, `npm test`, `npm run lint`. The Android
+release build must point at the deployed HTTPS API before real-device testing.
+
+## Documentation
+
+- [`AGENTS.md`](AGENTS.md) — rules and commands for coding agents.
+- [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md) — phase progress, feature ownership, backend API map and open items.
+- [`dev1.md`](dev1.md) — original roadmap and team responsibilities.
+- [`docs/verification-sec-dev1.md`](docs/verification-sec-dev1.md) — executed SEC-01..SEC-05 evidence.
+- `docs/contrat-api-F2-F5.md` and `docs/uml-phase0.md` — Dev 3 design notes; some statements in them predate the F2-F7 implementation and `docs/PROJECT_STATUS.md` is authoritative for current status.

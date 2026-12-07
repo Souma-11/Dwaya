@@ -25,9 +25,11 @@ app.get('/health', (_req, res) => {
 // Route interne protégée pour déclenchement externe du cron sans veille
 app.post('/api/internal/cron/rappels', async (req, res, next) => {
   try {
-    const expectedSecret = process.env.CRON_SECRET ?? 'dwaya-cron-secret';
+    const expectedSecret =
+      process.env.CRON_SECRET ??
+      (process.env.NODE_ENV === 'production' ? undefined : 'dwaya-cron-secret');
     const providedSecret = req.header('x-cron-secret');
-    if (providedSecret !== expectedSecret) {
+    if (!expectedSecret || providedSecret !== expectedSecret) {
       res.status(403).json({ error: 'Secret cron invalide' });
       return;
     }
@@ -46,6 +48,9 @@ app.use('/api/fcm', fcmRoutes);
 app.use('/api/aidant', aidantRoutes);
 app.use('/api/prises', prisesRoutes);
 app.use('/api/partage', partageRoutes);
+app.use((_req, res) => {
+  res.status(404).json({ error: 'Route introuvable' });
+});
 app.use(errorHandler);
 
 export default app;

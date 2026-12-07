@@ -24,6 +24,7 @@ interface LienRow {
   patient_id: string;
   aidant_id: string;
   statut: 'EN_ATTENTE' | 'ACCEPTE';
+  invite_par: string | null;
   cree_le: string;
   patient_nom: string;
   patient_email: string;
@@ -35,6 +36,7 @@ async function getLienPourAidant(aidantId: string): Promise<LienRow | null> {
             l.patient_id,
             l.aidant_id,
             l.statut,
+            l.invite_par,
             l.cree_le,
             u.nom AS patient_nom,
             u.email AS patient_email
@@ -99,37 +101,67 @@ router.post('/lien', async (req: Request, res: Response) => {
   }
 
   const lienId = randomUUID();
-  const inserted = await pool.query<{ cree_le: string }>(
-    `INSERT INTO liens_aidant (id, patient_id, aidant_id, statut)
-     VALUES ($1, $2, $3, 'EN_ATTENTE')
-     RETURNING cree_le`,
-    [lienId, patient.id, aidantId],
-  );
+  try {
+    const inserted = await pool.query<{ cree_le: string }>(
+      `INSERT INTO liens_aidant (id, patient_id, aidant_id, statut)
+       VALUES ($1, $2, $3, 'EN_ATTENTE')
+       RETURNING cree_le`,
+      [lienId, patient.id, aidantId],
+    );
 
-  res.status(201).json({
-    lien: {
-      id: lienId,
-      statut: 'EN_ATTENTE',
-      cree_le: inserted.rows[0].cree_le,
-      patient,
-    },
-  });
+    res.status(201).json({
+      lien: {
+        id: lienId,
+        statut: 'EN_ATTENTE',
+        cree_le: inserted.rows[0].cree_le,
+        patient,
+      },
+    });
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === '23505'
+    ) {
+      res.status(409).json({ error: 'Un lien patient est déjà associé à ce compte aidant' });
+      return;
+    }
+    throw error;
+  }
 });
 
 // 3. Accepter un lien aidant en attente
 router.post('/lien/:lienId/accepter', async (req: Request, res: Response) => {
   const lienId = String(req.params.lienId ?? '');
-  const updated = await pool.query(
-    `UPDATE liens_aidant
-     SET statut = 'ACCEPTE'
-     WHERE id = $1 AND aidant_id = $2
-     RETURNING id`,
+  const courant = await pool.query<{
+    statut: 'EN_ATTENTE' | 'ACCEPTE';
+    invite_par: string | null;
+  }>(
+    'SELECT statut, invite_par FROM liens_aidant WHERE id = $1 AND aidant_id = $2',
     [lienId, req.user!.id],
   );
+  const lienCourant = courant.rows[0];
 
-  if (updated.rowCount === 0) {
+  if (!lienCourant) {
     res.status(404).json({ error: 'Lien aidant introuvable' });
     return;
+  }
+
+  if (lienCourant.statut !== 'ACCEPTE' && lienCourant.invite_par !== req.user!.id) {
+    res.status(403).json({
+      error: 'Seule une invitation envoyée par le patient peut être acceptée ici',
+    });
+    return;
+  }
+
+  if (lienCourant.statut === 'EN_ATTENTE') {
+    await pool.query(
+      `UPDATE liens_aidant
+       SET statut = 'ACCEPTE'
+       WHERE id = $1 AND aidant_id = $2 AND invite_par = $2`,
+      [lienId, req.user!.id],
+    );
   }
 
   const lien = await getLienPourAidant(req.user!.id);

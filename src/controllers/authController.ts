@@ -5,6 +5,10 @@ import { z } from 'zod';
 import { getJwtSecret } from '../config/jwt';
 import { pool } from '../config/db';
 import type { UserRole } from '../middlewares/auth';
+import {
+  dissocierFcmToken,
+  enregistrerFcmToken,
+} from '../services/fcmTokenService';
 
 const registerSchema = z
   .object({
@@ -13,6 +17,8 @@ const registerSchema = z
     password: z.string().min(8).max(72),
     role: z.enum(['PATIENT', 'AIDANT']).default('PATIENT'),
     consentement_rgpd: z.boolean(),
+    fcm_token: z.string().trim().min(1).max(4096).optional(),
+    fcmToken: z.string().trim().min(1).max(4096).optional(),
   })
   .strict();
 
@@ -21,12 +27,14 @@ const loginSchema = z
     email: z.string().trim().email().max(254),
     password: z.string().min(1).max(72),
     fcm_token: z.string().trim().min(1).max(4096).optional(),
+    fcmToken: z.string().trim().min(1).max(4096).optional(),
   })
   .strict();
 
 const fcmTokenSchema = z
   .object({
-    fcm_token: z.string().trim().min(1).max(4096).nullable(),
+    fcm_token: z.string().trim().min(1).max(4096).nullable().optional(),
+    fcmToken: z.string().trim().min(1).max(4096).nullable().optional(),
   })
   .strict();
 
@@ -73,6 +81,7 @@ export async function register(req: Request, res: Response): Promise<void> {
   }
 
   const { nom, email, password, role, consentement_rgpd } = parsed.data;
+  const fcmToken = parsed.data.fcm_token ?? parsed.data.fcmToken ?? null;
   if (consentement_rgpd !== true) {
     res.status(400).json({ error: 'RGPD consent is required' });
     return;
@@ -89,6 +98,9 @@ export async function register(req: Request, res: Response): Promise<void> {
       [nom, email, hash, role, consentement_rgpd],
     );
     const user = result.rows[0];
+    if (fcmToken) {
+      await enregistrerFcmToken(user.id, fcmToken);
+    }
     res.status(201).json({ token: createToken(user), user: safeUser(user) });
   } catch (error) {
     if (
@@ -111,7 +123,8 @@ export async function login(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const { email, password, fcm_token } = parsed.data;
+  const { email, password } = parsed.data;
+  const fcmToken = parsed.data.fcm_token ?? parsed.data.fcmToken;
   const result = await pool.query<UserRecord>(
     `SELECT id, nom, email, mot_de_passe_hash, role, consentement_rgpd,
             pharmacie_id, cree_le
@@ -125,11 +138,8 @@ export async function login(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  if (fcm_token !== undefined) {
-    await pool.query(
-      'UPDATE utilisateurs SET fcm_token = $1 WHERE id = $2',
-      [fcm_token, user.id],
-    );
+  if (fcmToken !== undefined) {
+    await enregistrerFcmToken(user.id, fcmToken);
   }
   res.status(200).json({ token: createToken(user), user: safeUser(user) });
 }
@@ -144,16 +154,12 @@ export async function updateFcmToken(
     return;
   }
 
-  await pool.query(
-    'UPDATE utilisateurs SET fcm_token = $1 WHERE id = $2',
-    [parsed.data.fcm_token, req.user!.id],
-  );
+  const fcmToken = parsed.data.fcm_token ?? parsed.data.fcmToken ?? null;
+  await enregistrerFcmToken(req.user!.id, fcmToken);
   res.status(204).end();
 }
 
 export async function logout(req: Request, res: Response): Promise<void> {
-  await pool.query('UPDATE utilisateurs SET fcm_token = NULL WHERE id = $1', [
-    req.user!.id,
-  ]);
+  await dissocierFcmToken(req.user!.id);
   res.status(204).end();
 }

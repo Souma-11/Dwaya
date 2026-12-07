@@ -87,20 +87,58 @@ router.post('/inviter', async (req: Request, res: Response) => {
   }
 
   const lienId = randomUUID();
-  const inserted = await pool.query<{ cree_le: string }>(
-    `INSERT INTO liens_aidant (id, patient_id, aidant_id, statut)
-     VALUES ($1, $2, $3, 'EN_ATTENTE')
-     RETURNING cree_le`,
-    [lienId, req.user!.id, aidant.id],
+  try {
+    const inserted = await pool.query<{ cree_le: string }>(
+      `INSERT INTO liens_aidant (id, patient_id, aidant_id, statut, invite_par)
+       VALUES ($1, $2, $3, 'EN_ATTENTE', $2)
+       RETURNING cree_le`,
+      [lienId, req.user!.id, aidant.id],
+    );
+
+    res.status(201).json({
+      lien: {
+        id: lienId,
+        statut: 'EN_ATTENTE',
+        creeLe: new Date(inserted.rows[0].cree_le).toISOString(),
+        aidant,
+      },
+    });
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === '23505'
+    ) {
+      res.status(409).json({ error: 'Cet aidant accompagne déjà un patient' });
+      return;
+    }
+    throw error;
+  }
+});
+
+router.post('/:lienId/accepter', async (req: Request, res: Response) => {
+  const lienId = String(req.params.lienId ?? '');
+  const updated = await pool.query<{ aidant_nom: string }>(
+    `UPDATE liens_aidant l
+     SET statut = 'ACCEPTE'
+     FROM utilisateurs u
+     WHERE l.id = $1
+       AND l.patient_id = $2
+       AND l.statut = 'EN_ATTENTE'
+       AND u.id = l.aidant_id
+     RETURNING u.nom AS aidant_nom`,
+    [lienId, req.user!.id],
   );
 
-  res.status(201).json({
-    lien: {
-      id: lienId,
-      statut: 'EN_ATTENTE',
-      creeLe: new Date(inserted.rows[0].cree_le).toISOString(),
-      aidant,
-    },
+  if (updated.rowCount === 0) {
+    res.status(404).json({ error: 'Invitation aidant introuvable ou déjà traitée' });
+    return;
+  }
+
+  res.status(200).json({
+    message: 'Invitation acceptée',
+    aidantNom: updated.rows[0].aidant_nom,
   });
 });
 

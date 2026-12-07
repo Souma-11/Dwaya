@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS prises (
   rappel_verrouille_le TIMESTAMPTZ,
   rappel_envoye_le TIMESTAMPTZ,
   rappel_tentatives INT NOT NULL DEFAULT 0
+    CHECK (rappel_tentatives >= 0 AND rappel_tentatives <= 3)
 );
 
 CREATE TABLE IF NOT EXISTS ordonnances (
@@ -80,6 +81,7 @@ CREATE TABLE IF NOT EXISTS ordonnances (
   taille_octets INT NOT NULL
     CHECK (taille_octets > 0 AND taille_octets <= 2097152),
   photo_data BYTEA NOT NULL,
+  titre TEXT,
   cree_le TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -88,8 +90,13 @@ CREATE TABLE IF NOT EXISTS liens_aidant (
   patient_id UUID NOT NULL REFERENCES utilisateurs(id),
   aidant_id UUID NOT NULL UNIQUE REFERENCES utilisateurs(id),
   statut lien_statut NOT NULL DEFAULT 'EN_ATTENTE',
-  cree_le TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  invite_par UUID REFERENCES utilisateurs(id),
+  cree_le TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (patient_id <> aidant_id)
 );
+
+ALTER TABLE ordonnances ADD COLUMN IF NOT EXISTS titre TEXT;
+ALTER TABLE liens_aidant ADD COLUMN IF NOT EXISTS invite_par UUID REFERENCES utilisateurs(id);
 
 CREATE INDEX IF NOT EXISTS idx_medicaments_nom ON medicaments(nom);
 CREATE INDEX IF NOT EXISTS idx_prises_heure_statut ON prises(heure_prevue, statut);

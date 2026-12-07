@@ -6,7 +6,8 @@
     "dev": "nodemon --watch src --ext ts,sql --exec ts-node src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "seed": "ts-node src/db/seed.ts"
+    "seed": "ts-node src/db/seed.ts",
+    "test:security": "npm run build && node --test tests/security.test.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
