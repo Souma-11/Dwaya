@@ -5,3 +5,11 @@ android/app/build/
 *.apk
 *.aab
 .env
+
+# Signing - ne jamais committer de cle de release
+*.keystore
+*.jks
+*.p12
+
+# Le keystore de debug React Native standard reste suivi
+!android/app/debug.keystore

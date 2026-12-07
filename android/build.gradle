@@ -2,7 +2,8 @@ buildscript {
     ext {
         buildToolsVersion = "37.0.0"
         minSdkVersion = 24
-        compileSdkVersion = 37
+        // Temporaire : SDK 37 incomplet (android.jar absent) ; compilation Phase 0 en SDK 36.
+        compileSdkVersion = 36
         targetSdkVersion = 36
         ndkVersion = "27.1.12297006"
         kotlinVersion = "2.2.0"
