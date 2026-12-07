@@ -20,7 +20,7 @@ export const STATUT_COLORS: Record<string, string> = Object.fromEntries(
  */
 export const API_BASE_URL = __DEV__
   ? 'http://localhost:3000/api'
-  : 'http://localhost:3000/api';
+  : 'https://api.dwaya.tn/api';
 
 /**
  * Authentification simulée en local (3 comptes de démonstration) tant que

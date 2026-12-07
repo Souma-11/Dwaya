@@ -201,7 +201,10 @@ export const PharmacyMap: React.FC<PharmacyMapProps> = ({
     <View style={styles.container}>
       <MapWebView
         ref={webViewRef}
-        originWhitelist={['*']}
+        originWhitelist={['https://localhost', 'https://*.openstreetmap.org', 'https://unpkg.com']}
+        allowFileAccess={false}
+        allowUniversalAccessFromFileURLs={false}
+        mixedContentMode="never"
         source={{ html: LEAFLET_HTML, baseUrl: 'https://localhost' }}
         javaScriptEnabled
         domStorageEnabled

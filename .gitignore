@@ -37,4 +37,13 @@ Desktop.ini
 *.swp
 *.swo
 
+
 dwaya_app/
+
+
+# Android Release Signing Secrets
+*.keystore
+*.jks
+keystore.properties
+*.bak
+
