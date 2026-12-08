@@ -1,3 +1,5 @@
+/* global jest */
+
 // Mocks globaux : AsyncStorage (en mémoire) et Firebase Messaging
 jest.mock('@react-native-async-storage/async-storage', () => {
   let store = {};
@@ -24,3 +26,33 @@ jest.mock('@react-native-firebase/messaging', () => ({
   getToken: jest.fn(async () => 'fcm-test-token'),
   deleteToken: jest.fn(async () => undefined),
 }));
+
+jest.mock('@react-native-community/geolocation', () => ({
+  getCurrentPosition: jest.fn(),
+  watchPosition: jest.fn(),
+  clearWatch: jest.fn(),
+  stopObserving: jest.fn(),
+  setRNConfiguration: jest.fn(),
+  requestAuthorization: jest.fn(),
+}));
+
+jest.mock('react-native-webview', () => {
+  const React = require('react');
+  const {View} = require('react-native');
+  const MockWebView = React.forwardRef((props, ref) => {
+    React.useImperativeHandle(ref, () => ({
+      injectJavaScript: jest.fn(),
+      postMessage: jest.fn(),
+      reload: jest.fn(),
+      stopLoading: jest.fn(),
+      goBack: jest.fn(),
+      goForward: jest.fn(),
+    }));
+    return React.createElement(View, props, props.children);
+  });
+  return {
+    __esModule: true,
+    default: MockWebView,
+    WebView: MockWebView,
+  };
+});
