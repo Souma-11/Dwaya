@@ -47,3 +47,6 @@ dwaya_app/
 keystore.properties
 *.bak
 
+
+# Additional signing secrets
+*.p12
