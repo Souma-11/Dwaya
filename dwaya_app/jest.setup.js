@@ -56,3 +56,7 @@ jest.mock('react-native-webview', () => {
     WebView: MockWebView,
   };
 });
+jest.mock('react-native-image-picker', () => ({
+  launchCamera: jest.fn(),
+  launchImageLibrary: jest.fn(),
+}));
