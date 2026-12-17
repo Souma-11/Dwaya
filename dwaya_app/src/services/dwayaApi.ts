@@ -62,30 +62,50 @@ function buildAuthHeaders(extra?: Record<string, string>): Record<string, string
   return headers;
 }
 
+type PharmacieApiRow = PharmacieStockBrut &
+  Partial<
+    Pick<PharmacieResultat, 'statutEffectif' | 'estPerime4h' | 'distanceKm'>
+  >;
+
+function isValidStatutStock(
+  value: unknown,
+): value is PharmacieResultat['statutEffectif'] {
+  return (
+    value === 'DISPONIBLE' ||
+    value === 'RUPTURE' ||
+    value === 'A_CONFIRMER'
+  );
+}
+
 function enrichAndSortStocks(
-  rawList: PharmacieStockBrut[],
+  rawList: PharmacieApiRow[],
   userLocation: Coordinates | null,
   gpsActif: boolean,
 ): PharmacieResultat[] {
   const nowMs = Date.now();
   const enriched = rawList.map(item => {
-    const { statutEffectif, estPerime4h } = computeEffectiveStatus(
-      item.statutDeclare,
-      item.verifieLe,
-      nowMs,
-    );
+    const serverStatut = isValidStatutStock(item.statutEffectif)
+      ? item.statutEffectif
+      : null;
+    const freshness =
+      serverStatut !== null && typeof item.estPerime4h === 'boolean'
+        ? {statutEffectif: serverStatut, estPerime4h: item.estPerime4h}
+        : computeEffectiveStatus(item.statutDeclare, item.verifieLe, nowMs);
+
     const distanceKm =
       gpsActif && userLocation
-        ? calculateDistanceKm(userLocation, {
-            latitude: item.latitude,
-            longitude: item.longitude,
-          })
+        ? typeof item.distanceKm === 'number' && Number.isFinite(item.distanceKm)
+          ? item.distanceKm
+          : calculateDistanceKm(userLocation, {
+              latitude: item.latitude,
+              longitude: item.longitude,
+            })
         : null;
 
     return {
       ...item,
-      statutEffectif,
-      estPerime4h,
+      statutEffectif: freshness.statutEffectif,
+      estPerime4h: freshness.estPerime4h,
       distanceKm,
     };
   });
@@ -122,7 +142,7 @@ export async function searchMedications(params: {
   }
 
   const payload = await response.json();
-  const rawList: PharmacieStockBrut[] = Array.isArray(payload)
+  const rawList: PharmacieApiRow[] = Array.isArray(payload)
     ? payload
     : Array.isArray(payload.resultats)
     ? payload.resultats

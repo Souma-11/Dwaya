@@ -161,10 +161,11 @@ async function seed(): Promise<void> {
     }
 
     await client.query(
-      `INSERT INTO liens_aidant (id, patient_id, aidant_id, statut)
-       VALUES ($1, $2, $3, 'ACCEPTE')
+      `INSERT INTO liens_aidant (id, patient_id, aidant_id, statut, invite_par)
+       VALUES ($1, $2, $3, 'ACCEPTE', $2)
        ON CONFLICT (aidant_id) DO UPDATE SET
-         patient_id = EXCLUDED.patient_id, statut = EXCLUDED.statut`,
+         patient_id = EXCLUDED.patient_id, statut = EXCLUDED.statut,
+         invite_par = EXCLUDED.invite_par`,
       [demoIds.lien, demoIds.salma, demoIds.karim],
     );
 
