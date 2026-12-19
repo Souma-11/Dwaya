@@ -25,6 +25,13 @@ jest.mock('@react-native-firebase/messaging', () => ({
   getMessaging: jest.fn(() => ({})),
   getToken: jest.fn(async () => 'fcm-test-token'),
   deleteToken: jest.fn(async () => undefined),
+  onTokenRefresh: jest.fn(() => jest.fn()),
+  onMessage: jest.fn(() => jest.fn()),
+  onNotificationOpenedApp: jest.fn(() => jest.fn()),
+  getInitialNotification: jest.fn(async () => null),
+  hasPermission: jest.fn(async () => 1),
+  requestPermission: jest.fn(async () => 1),
+  AuthorizationStatus: {AUTHORIZED: 1, DENIED: 0, NOT_DETERMINED: -1, PROVISIONAL: 2},
 }));
 
 jest.mock('@react-native-community/geolocation', () => ({

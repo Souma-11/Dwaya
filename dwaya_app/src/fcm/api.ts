@@ -7,16 +7,18 @@ async function bearer(config: FcmConfig): Promise<string | null> {
 async function requete<T>(
   config: FcmConfig,
   chemin: string,
-  methode: 'POST' | 'DELETE' | 'GET',
-  corps?: Record<string, unknown>
+  methode: 'PUT' | 'POST' | 'DELETE' | 'GET',
+  corps?: Record<string, unknown>,
 ): Promise<T> {
   const jeton = await bearer(config);
+  if (!jeton) {
+    throw new Error('Session absente : jeton JWT requis pour enregistrer le token FCM.');
+  }
+
   const enTetes: Record<string, string> = {
     'Content-Type': 'application/json',
-    // Tolere en Phase 0 ; a remplacer par le seul JWT en Phase 1.
-    'x-user-id': config.userId,
+    Authorization: `Bearer ${jeton}`,
   };
-  if (jeton) enTetes.Authorization = `Bearer ${jeton}`;
 
   const base = config.apiBaseUrl.replace(/\/$/, '');
   const reponse = await fetch(`${base}${chemin}`, {
@@ -26,45 +28,34 @@ async function requete<T>(
   });
 
   if (!reponse.ok) {
-    const detail = await reponse.text();
-    throw new Error(`${methode} ${chemin} ΓåÆ HTTP ${reponse.status} : ${detail}`);
+    throw new Error(`${methode} ${chemin} a echoue (HTTP ${reponse.status})`);
   }
 
-  return (await reponse.json()) as T;
-}
+  if (reponse.status === 204) {
+    return undefined as T;
+  }
 
-export function enregistrerFcmToken(config: FcmConfig, fcmToken: string) {
-  return requete<{ message: string }>(config, '/api/fcm/token', 'POST', {
-    fcmToken,
-    userId: config.userId,
-    plateforme: 'android',
-  });
-}
-
-/** A appeler IMPERATIVEMENT a la deconnexion. */
-export function dissocierFcmToken(config: FcmConfig, fcmToken: string) {
-  return requete<{ message: string; dissocies: number }>(
-    config,
-    '/api/fcm/token',
-    'DELETE',
-    { fcmToken, userId: config.userId }
-  );
+  const texte = await reponse.text();
+  return (texte ? JSON.parse(texte) : undefined) as T;
 }
 
 /**
- * Sans `fcmToken`, le backend resout les tokens enregistres pour userId :
- * c'est le seul moyen de verifier que la dissociation a bien eu lieu.
+ * Le backend expose PUT /api/auth/fcm-token avec { fcm_token } et determine
+ * le proprietaire uniquement via req.user.id (JWT). Aucun userId n'est envoye.
  */
-export function demanderPushTest(
-  config: FcmConfig,
-  fcmToken?: string,
-  titre?: string,
-  corps?: string
-) {
-  return requete<{ envoyes: number }>(config, '/api/fcm/test', 'POST', {
-    ...(fcmToken ? { fcmToken } : {}),
-    userId: config.userId,
-    ...(titre ? { titre } : {}),
-    ...(corps ? { corps } : {}),
+export function enregistrerFcmToken(config: FcmConfig, fcmToken: string) {
+  return requete<void>(config, '/api/auth/fcm-token', 'PUT', {
+    fcm_token: fcmToken,
+  });
+}
+
+/**
+ * Dissociation cote backend : PUT /api/auth/fcm-token avec { fcm_token: null }.
+ * Il n'existe pas de route DELETE dediee ; POST /api/auth/logout effectue
+ * egalement ce nettoyage lors de la deconnexion complete.
+ */
+export function dissocierFcmToken(config: FcmConfig, _fcmToken?: string | null) {
+  return requete<void>(config, '/api/auth/fcm-token', 'PUT', {
+    fcm_token: null,
   });
 }

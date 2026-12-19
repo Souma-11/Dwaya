@@ -50,3 +50,11 @@ keystore.properties
 
 # Additional signing secrets
 *.p12
+
+# Firebase / Google service accounts (credentials)
+*service-account*.json
+*firebase-adminsdk*.json
+
+
+# Firebase Admin SDK secrets
+/secrets/

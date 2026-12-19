@@ -5,13 +5,22 @@ import {configureStore, createListenerMiddleware, isAnyOf} from '@reduxjs/toolki
 import authReducer, {sessionExpired, logout} from './slices/authSlice';
 import medicamentReducer, {resetMedicaments} from './slices/medicamentSlice';
 import {setUnauthorizedHandler} from '../services/api';
+import {arreterSessionFcm} from '../fcm/session';
 
-// Vide les données de la pharmacie dès que la session se termine (déconnexion ou 401)
+// Vide les données de la pharmacie et arrete la session FCM des que la session se termine
+// (déconnexion ou 401).
 const listener = createListenerMiddleware();
 listener.startListening({
   matcher: isAnyOf(logout.fulfilled, logout.rejected, sessionExpired),
-  effect: (_action, api) => {
+  effect: async (_action, api) => {
     api.dispatch(resetMedicaments());
+    try {
+      if (typeof arreterSessionFcm === 'function') {
+        await arreterSessionFcm();
+      }
+    } catch {
+      // La deconnexion locale ne doit pas echouer.
+    }
   },
 });
 

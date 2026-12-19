@@ -3,7 +3,7 @@
 // ============================================================
 import {createSlice, createAsyncThunk, PayloadAction} from '@reduxjs/toolkit';
 import {authService} from '../../services/authService';
-import {arreterSessionFcm} from '../../fcm/session';
+import {arreterSessionFcm, demarrerSessionFcm} from '../../fcm/session';
 import {AuthState, LoginPayload, RegisterPayload, Session} from '../../types';
 
 const initialState: AuthState = {
@@ -18,11 +18,28 @@ const initialState: AuthState = {
 const messageFrom = (err: any, fallback: string): string =>
   err?.response?.data?.error ?? err?.response?.data?.message ?? (err instanceof Error && err.message ? err.message : fallback);
 
+// Le demarrage FCM est toujours declenche pour une session authentifiee valide,
+// et une erreur FCM/permission/reseau ne fait jamais echouer l'authentification.
+const demarrerFcmPourSession = async (session: Session | null | undefined): Promise<void> => {
+  const userId = session?.user?.id;
+  const jwtToken = session?.token;
+  if (!userId || !jwtToken) return;
+  try {
+    if (typeof demarrerSessionFcm === 'function') {
+      await demarrerSessionFcm(userId, jwtToken);
+    }
+  } catch {
+    // Ignore : la session applicative reste ouverte.
+  }
+};
+
 export const login = createAsyncThunk<Session, LoginPayload, {rejectValue: string}>(
   'auth/login',
   async (payload, {rejectWithValue}) => {
     try {
-      return await authService.login(payload);
+      const session = await authService.login(payload);
+      await demarrerFcmPourSession(session);
+      return session;
     } catch (err) {
       return rejectWithValue(messageFrom(err, 'Connexion impossible. Vérifiez votre réseau.'));
     }
@@ -33,7 +50,9 @@ export const register = createAsyncThunk<Session, RegisterPayload, {rejectValue:
   'auth/register',
   async (payload, {rejectWithValue}) => {
     try {
-      return await authService.register(payload);
+      const session = await authService.register(payload);
+      await demarrerFcmPourSession(session);
+      return session;
     } catch (err) {
       return rejectWithValue(messageFrom(err, 'Inscription impossible. Vérifiez votre réseau.'));
     }
@@ -41,13 +60,22 @@ export const register = createAsyncThunk<Session, RegisterPayload, {rejectValue:
 );
 
 export const logout = createAsyncThunk('auth/logout', async () => {
-  await arreterSessionFcm();
-  await authService.logout();
+  try {
+    if (typeof arreterSessionFcm === 'function') {
+      await arreterSessionFcm();
+    }
+  } finally {
+    await authService.logout();
+  }
 });
 
-export const loadAuthFromStorage = createAsyncThunk('auth/loadFromStorage', async () =>
-  authService.loadFromStorage(),
-);
+export const loadAuthFromStorage = createAsyncThunk('auth/loadFromStorage', async () => {
+  const session = await authService.loadFromStorage();
+  if (session) {
+    await demarrerFcmPourSession(session);
+  }
+  return session;
+});
 
 const open = (state: AuthState, session: Session) => {
   state.isLoading = false;

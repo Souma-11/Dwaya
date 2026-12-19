@@ -94,3 +94,9 @@ CREATE TABLE IF NOT EXISTS liens_aidant (
 CREATE INDEX IF NOT EXISTS idx_medicaments_nom ON medicaments(nom);
 CREATE INDEX IF NOT EXISTS idx_prises_heure_statut ON prises(heure_prevue, statut);
 CREATE INDEX IF NOT EXISTS idx_stocks_verifie_le ON stocks(verifie_le);
+
+-- F4 : acces au planning d'un patient et selection des rappels dus par le cron.
+CREATE INDEX IF NOT EXISTS idx_prises_patient_heure ON prises(patient_id, heure_prevue);
+CREATE INDEX IF NOT EXISTS idx_prises_rappel_du ON prises(heure_prevue)
+  WHERE rappel_envoye_le IS NULL AND rappel_actif;
+

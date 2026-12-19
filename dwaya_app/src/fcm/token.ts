@@ -17,66 +17,108 @@ export interface ControleurTokenFcm {
 }
 
 export function creerControleurToken(config: FcmConfig): ControleurTokenFcm {
-  const etat: { utilisateurId: string; token: string | null } = {
+  const etat: { utilisateurId: string; token: string | null; arrete: boolean } = {
     utilisateurId: config.userId,
     token: null,
+    arrete: false,
   };
+  let desabonnerRefresh: (() => void) | null = null;
+
+  function arreter(): void {
+    etat.arrete = true;
+    if (desabonnerRefresh) {
+      try {
+        desabonnerRefresh();
+      } catch {
+        // Desabonnement deja effectue ou indisponible.
+      }
+      desabonnerRefresh = null;
+    }
+  }
 
   async function enregistrer(token: string): Promise<void> {
+    if (etat.arrete || !etat.utilisateurId || !token) return;
     // Suivi local immediat : le token reste affichable meme si l'API est injoignable.
     etat.token = token;
-    if (!etat.utilisateurId) return;
     try {
-      await enregistrerFcmToken({ ...config, userId: etat.utilisateurId }, token);
-    } catch (erreur) {
-      console.warn('[FCM] Echec enregistrement du token :', erreur);
+      await enregistrerFcmToken(config, token);
+    } catch {
+      // Erreur reseau/serveur : ne jamais journaliser le token ni bloquer l'app.
+      console.warn('[FCM] Enregistrement du token aupres du backend impossible.');
     }
   }
 
   async function dissocier(): Promise<void> {
-    if (!etat.token || !etat.utilisateurId) return;
+    if (!etat.utilisateurId) {
+      etat.token = null;
+      return;
+    }
     try {
-      await dissocierFcmToken({ ...config, userId: etat.utilisateurId }, etat.token);
-    } catch (erreur) {
-      console.warn('[FCM] Echec dissociation du token :', erreur);
+      await dissocierFcmToken(config, etat.token);
+    } catch {
+      // Le serveur nettoie aussi via POST /api/auth/logout ; ne pas bloquer.
+      console.warn('[FCM] Dissociation serveur du token impossible.');
     }
     etat.token = null;
   }
 
-  // Rotation automatique (reinstallation, restauration, changement de compte...).
-  const desabonnerRefresh = onTokenRefresh(messaging, (nouveauToken) => {
-    enregistrer(nouveauToken);
-  });
+  async function demarrer(): Promise<void> {
+    if (etat.arrete || !etat.utilisateurId) return;
+
+    const accorde = await obtenirPermissionNotifications();
+    if (!accorde) {
+      console.warn('[FCM] Permissions refusees : aucun token enregistre.');
+      return;
+    }
+
+    // Un seul abonnement onTokenRefresh par session active.
+    if (!desabonnerRefresh) {
+      try {
+        desabonnerRefresh = onTokenRefresh(messaging, (nouveauToken) => {
+          if (typeof nouveauToken === 'string' && nouveauToken.length > 0) {
+            enregistrer(nouveauToken).catch(() => undefined);
+          }
+        });
+      } catch {
+        desabonnerRefresh = null;
+      }
+    }
+
+    try {
+      const token = await getToken(messaging);
+      if (token) await enregistrer(token);
+    } catch {
+      // Echec Firebase/reseau : la connexion reste valide.
+      console.warn('[FCM] Recuperation du token impossible.');
+    }
+  }
 
   return {
-    async demarrer() {
-      const accorde = await obtenirPermissionNotifications();
-      if (!accorde) {
-        console.warn('[FCM] Permissions refusees : aucun token enregistre.');
-        return;
-      }
-      await enregistrer(await getToken(messaging));
-    },
+    demarrer,
 
     async changerUtilisateur(userId) {
+      if (etat.arrete || !userId) return;
+      if (etat.utilisateurId === userId) return;
       await dissocier();
       etat.utilisateurId = userId;
-      await enregistrer(await getToken(messaging));
+      await demarrer();
     },
 
     async deconnecter() {
-      await dissocier();
+      if (etat.utilisateurId) {
+        await dissocier();
+      }
       try {
         await deleteToken(messaging);
-      } catch (erreur) {
-        console.warn('[FCM] Echec suppression locale du token :', erreur);
+      } catch {
+        console.warn('[FCM] Suppression locale du token impossible.');
       }
       etat.utilisateurId = '';
+      etat.token = null;
+      arreter();
     },
 
-    arreter() {
-      desabonnerRefresh();
-    },
+    arreter,
 
     getTokenActuel() {
       return etat.token;

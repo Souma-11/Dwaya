@@ -2,7 +2,9 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import authRoutes from './routes/authRoutes';
+import internalRoutes from './routes/internalRoutes';
 import ordonnancesRoutes from './routes/ordonnancesRoutes';
+import prisesRoutes from './routes/prisesRoutes';
 import searchRoutes from './routes/searchRoutes';
 import stockRoutes from './routes/stockRoutes';
 import { errorHandler } from './middlewares/errorHandler';
@@ -20,7 +22,9 @@ app.get('/health', (_req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/recherche', searchRoutes);
 app.use('/api/ordonnances', ordonnancesRoutes);
+app.use('/api/prises', prisesRoutes);
 app.use('/api/stock', stockRoutes);
+app.use('/api/internal', internalRoutes);
 app.use(errorHandler);
 
 export default app;
