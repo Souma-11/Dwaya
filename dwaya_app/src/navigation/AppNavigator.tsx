@@ -14,6 +14,7 @@ import ConnexionScreen from '../screens/auth/ConnexionScreen';
 import InscriptionScreen from '../screens/auth/InscriptionScreen';
 import EspacePharmacienScreen from '../screens/pharmacien/EspacePharmacienScreen';
 import EspacePatientScreen from '../screens/patient/EspacePatientScreen';
+import ProfilPatientScreen from '../screens/patient/ProfilPatientScreen';
 import EspaceAidantScreen from '../screens/aidant/EspaceAidantScreen';
 
 export type RootStackParamList = {
@@ -22,6 +23,7 @@ export type RootStackParamList = {
   EspacePharmacien: undefined;
   PlanningPartage: undefined;
   AccueilPatient: undefined;
+  ProfilPatient: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -46,7 +48,10 @@ const AppNavigator: React.FC = () => {
         ) : user.role === 'AIDANT' ? (
           <Stack.Screen name="PlanningPartage" component={EspaceAidantScreen} />
         ) : (
-          <Stack.Screen name="AccueilPatient" component={EspacePatientScreen} />
+          <>
+            <Stack.Screen name="AccueilPatient" component={EspacePatientScreen} />
+            <Stack.Screen name="ProfilPatient" component={ProfilPatientScreen} />
+          </>
         )}
       </Stack.Navigator>
     </NavigationContainer>

@@ -17,7 +17,11 @@ export async function getPharmacyStock(
   try {
     const pharmParsed = uuidSchema.safeParse(req.params.pharmId);
     if (!pharmParsed.success) {
-      res.status(400).json({ error: 'Invalid pharmacy ID', message: 'Identifiant de pharmacie invalide.' });
+      res.status(400).json({
+        error: 'Invalid pharmacy ID',
+        message: 'Identifiant de pharmacie invalide.',
+        details: pharmParsed.error.issues,
+      });
       return;
     }
 
@@ -25,6 +29,7 @@ export async function getPharmacyStock(
       `SELECT
          m.id,
          m.nom,
+         COALESCE(m.dci, '') AS dci,
          m.dosage,
          m.forme,
          s.statut,
@@ -52,7 +57,10 @@ export async function updateStockStatut(
     const pharmParsed = uuidSchema.safeParse(req.params.pharmId);
     const medParsed = uuidSchema.safeParse(req.params.medId);
     if (!pharmParsed.success || !medParsed.success) {
-      res.status(400).json({ error: 'Invalid ID parameter', message: 'Identifiant invalide.' });
+      res.status(400).json({
+        error: 'Invalid ID parameter',
+        message: 'Identifiant invalide.',
+      });
       return;
     }
 
@@ -76,6 +84,7 @@ export async function updateStockStatut(
        SELECT
          m.id,
          m.nom,
+         COALESCE(m.dci, '') AS dci,
          m.dosage,
          m.forme,
          u.statut,
@@ -87,7 +96,10 @@ export async function updateStockStatut(
     );
 
     if (result.rowCount === 0) {
-      res.status(404).json({ error: 'Medication not found in pharmacy stock', message: 'Médicament introuvable.' });
+      res.status(404).json({
+        error: 'Medication not found in pharmacy stock',
+        message: 'Médicament introuvable.',
+      });
       return;
     }
 

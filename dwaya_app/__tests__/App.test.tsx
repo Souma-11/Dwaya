@@ -5,12 +5,6 @@ import {store} from '../src/store';
 import AppNavigator from '../src/navigation/AppNavigator';
 import {loadAuthFromStorage} from '../src/store/slices/authSlice';
 
-jest.mock('react-native-safe-area-context', () => {
-  const R = require('react');
-  const {View} = require('react-native');
-  return {SafeAreaView: (p: any) => R.createElement(View, p), SafeAreaProvider: (p: any) => R.createElement(View, p)};
-});
-
 // Stub du Stack natif : rend le premier écran déclaré (suffit pour tester le routage par rôle)
 jest.mock('@react-navigation/native-stack', () => {
   const R = require('react');

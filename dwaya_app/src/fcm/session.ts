@@ -1,5 +1,6 @@
+
 import { Alert } from 'react-native';
-import { API_BASE_URL } from '../constants';
+import { getActiveApiBaseUrl } from '../services/api';
 import { initialiserFcm, type ControleurTokenFcm } from './index';
 
 let controleurActif: ControleurTokenFcm | null = null;
@@ -24,7 +25,6 @@ async function arreterInterne(): Promise<void> {
   }
 
   try {
-    // deconnecter() utilise encore jetonActif pour dissocier le token cote serveur.
     await courant.deconnecter();
   } catch {
     console.warn('[FCM] Arret de session incomplet.');
@@ -38,15 +38,16 @@ async function arreterInterne(): Promise<void> {
   }
 }
 
-export async function demarrerSessionFcm(userId: string, jwtToken: string): Promise<void> {
-  // Ne jamais demarrer FCM sans utilisateur ni JWT authentifie.
-  if (!userId || !userId.trim() || !jwtToken || !jwtToken.trim()) return;
+export async function demarrerSessionFcm(
+  userId: string,
+  jwtToken: string,
+): Promise<void> {
+  if (!userId?.trim() || !jwtToken?.trim()) return;
 
   return enSerie(async () => {
-    if (!userId || !userId.trim() || !jwtToken || !jwtToken.trim()) return;
+    if (!userId.trim() || !jwtToken.trim()) return;
 
     if (controleurActif && utilisateurActifId === userId) {
-      // Meme compte : simple mise a jour du JWT, aucun doublon de session.
       jetonActif = jwtToken;
       return;
     }
@@ -56,7 +57,7 @@ export async function demarrerSessionFcm(userId: string, jwtToken: string): Prom
     }
 
     jetonActif = jwtToken;
-    const baseHost = API_BASE_URL.replace(/\/api\/?$/, '');
+    const baseHost = getActiveApiBaseUrl().replace(/\/api\/?$/, '');
 
     try {
       controleurActif = await initialiserFcm({
@@ -66,14 +67,16 @@ export async function demarrerSessionFcm(userId: string, jwtToken: string): Prom
         handlers: {
           onForeground: message => {
             const titre = message.notification?.title ?? 'Rappel Dwaya';
-            const corps = message.notification?.body ?? 'Vous avez une notification médicale.';
+            const corps =
+              message.notification?.body ??
+              'Vous avez une notification medicale.';
             Alert.alert(titre, corps);
           },
         },
       });
+
       utilisateurActifId = userId;
     } catch {
-      // Firebase/permession/réseau : la session applicative reste valide.
       controleurActif = null;
       utilisateurActifId = null;
       jetonActif = null;

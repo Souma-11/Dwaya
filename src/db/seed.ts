@@ -48,12 +48,12 @@ const pharmacies = [
 ];
 
 const medications = [
-  { id: '30000000-0000-4000-8000-000000000001', nom: 'Metformine', dosage: '500 mg', forme: 'comprimé' },
-  { id: '30000000-0000-4000-8000-000000000002', nom: 'Amlodipine', dosage: '5 mg', forme: 'comprimé' },
-  { id: '30000000-0000-4000-8000-000000000003', nom: 'Levothyrox', dosage: '50 µg', forme: 'comprimé' },
-  { id: '30000000-0000-4000-8000-000000000004', nom: 'Doliprane', dosage: '1000 mg', forme: 'comprimé' },
-  { id: '30000000-0000-4000-8000-000000000005', nom: 'Ventoline', dosage: '100 µg/dose', forme: 'inhalateur' },
-  { id: '30000000-0000-4000-8000-000000000006', nom: 'Kardegic', dosage: '75 mg', forme: 'sachet' },
+  { id: '30000000-0000-4000-8000-000000000001', nom: 'Metformine', dci: 'Metformine', dosage: '500 mg', forme: 'comprimé' },
+  { id: '30000000-0000-4000-8000-000000000002', nom: 'Amlodipine', dci: 'Amlodipine', dosage: '5 mg', forme: 'comprimé' },
+  { id: '30000000-0000-4000-8000-000000000003', nom: 'Levothyrox', dci: 'Lévothyroxine', dosage: '50 µg', forme: 'comprimé' },
+  { id: '30000000-0000-4000-8000-000000000004', nom: 'Doliprane', dci: 'Paracétamol', dosage: '1000 mg', forme: 'comprimé' },
+  { id: '30000000-0000-4000-8000-000000000005', nom: 'Ventoline', dci: 'Salbutamol', dosage: '100 µg/dose', forme: 'inhalateur' },
+  { id: '30000000-0000-4000-8000-000000000006', nom: 'Kardegic', dci: 'Acétylsalicylate de DL-lysine', dosage: '75 mg', forme: 'sachet' },
 ];
 
 const stockStatuses = [
@@ -132,11 +132,11 @@ async function seed(): Promise<void> {
 
     for (const medication of medications) {
       await client.query(
-        `INSERT INTO medicaments (id, nom, dosage, forme)
-         VALUES ($1, $2, $3, $4)
+        `INSERT INTO medicaments (id, nom, dci, dosage, forme)
+         VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (id) DO UPDATE SET
-           nom = EXCLUDED.nom, dosage = EXCLUDED.dosage, forme = EXCLUDED.forme`,
-        [medication.id, medication.nom, medication.dosage, medication.forme],
+           nom = EXCLUDED.nom, dci = EXCLUDED.dci, dosage = EXCLUDED.dosage, forme = EXCLUDED.forme`,
+        [medication.id, medication.nom, medication.dci, medication.dosage, medication.forme],
       );
     }
 
@@ -161,10 +161,11 @@ async function seed(): Promise<void> {
     }
 
     await client.query(
-      `INSERT INTO liens_aidant (id, patient_id, aidant_id, statut)
-       VALUES ($1, $2, $3, 'ACCEPTE')
+      `INSERT INTO liens_aidant (id, patient_id, aidant_id, statut, invite_par)
+       VALUES ($1, $2, $3, 'ACCEPTE', $2)
        ON CONFLICT (aidant_id) DO UPDATE SET
-         patient_id = EXCLUDED.patient_id, statut = EXCLUDED.statut`,
+         patient_id = EXCLUDED.patient_id, statut = EXCLUDED.statut,
+         invite_par = EXCLUDED.invite_par`,
       [demoIds.lien, demoIds.salma, demoIds.karim],
     );
 

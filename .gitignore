@@ -1,3 +1,4 @@
+
 # Dependencies
 node_modules/
 
@@ -37,24 +38,26 @@ Desktop.ini
 *.swp
 *.swo
 
-
-dwaya_app/
-
-
 # Android Release Signing Secrets
 *.keystore
 *.jks
 keystore.properties
 *.bak
-
-
-# Additional signing secrets
 *.p12
 
 # Firebase / Google service accounts (credentials)
 *service-account*.json
 *firebase-adminsdk*.json
-
-
-# Firebase Admin SDK secrets
 /secrets/
+
+# React Native / Android / Metro caches
+.gradle/
+.cxx/
+local.properties
+*.iml
+*.hprof
+.kotlin/
+*.jsbundle
+.metro-health-check*
+**/Pods/
+DerivedData/

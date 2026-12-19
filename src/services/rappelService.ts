@@ -53,7 +53,8 @@ interface RappelRow {
   dosage: string;
   heure_prevue: Date | string;
   rappel_tentatives: number | string;
-  fcm_token: string;
+  /** Token historique du patient, conserve comme fallback multi-appareils. */
+  fcm_token: string | null;
 }
 
 function asDate(value: Date | string): Date {
@@ -110,8 +111,16 @@ async function reserverRappelsDus(): Promise<RappelRow[]> {
            p.rappel_verrouille_le IS NULL
            OR p.rappel_verrouille_le < NOW() - ($3::int * INTERVAL '1 minute')
          )
-         AND u.fcm_token IS NOT NULL
-         AND btrim(u.fcm_token) <> ''
+         AND (
+           (u.fcm_token IS NOT NULL AND btrim(u.fcm_token) <> '')
+           OR EXISTS (
+             SELECT 1
+             FROM fcm_tokens ft
+             WHERE ft.user_id = p.patient_id
+               AND ft.fcm_token IS NOT NULL
+               AND btrim(ft.fcm_token) <> ''
+           )
+         )
        ORDER BY p.heure_prevue ASC
        LIMIT $4
        FOR UPDATE OF p SKIP LOCKED
@@ -171,12 +180,53 @@ async function libererVerrou(priseId: string): Promise<void> {
   );
 }
 
-/** Nettoie un token FCM invalide pour eviter les tentatives inutiles. */
-async function nettoyerTokenInvalide(patientId: string, token: string): Promise<void> {
+function ajouterToken(tokens: Set<string>, value: unknown): void {
+  if (typeof value !== 'string') return;
+  const token = value.trim();
+  if (token) tokens.add(token);
+}
+
+/**
+ * Tous les appareils du patient proprietaire de la prise, avec deduplication
+ * entre la table multi-appareils et l'ancien token unique de `utilisateurs`.
+ */
+async function recupererTokensPatient(row: RappelRow): Promise<string[]> {
+  const tokens = new Set<string>();
+  const result = await pool.query<{ fcm_token: string }>(
+    'SELECT fcm_token FROM fcm_tokens WHERE user_id = $1',
+    [row.patient_id],
+  );
+
+  for (const appareil of result.rows) {
+    ajouterToken(tokens, appareil.fcm_token);
+  }
+  // Fallback pour les comptes crees avant la table fcm_tokens.
+  ajouterToken(tokens, row.fcm_token);
+
+  return [...tokens];
+}
+
+/**
+ * Nettoie uniquement le token invalide : sa ligne multi-appareils est supprimee
+ * et l'ancien champ `utilisateurs.fcm_token` n'est vide que s'il correspond
+ * exactement a ce token.
+ */
+async function nettoyerTokenInvalide(
+  patientId: string,
+  token: string,
+  fallbackToken: string | null,
+): Promise<void> {
   await pool.query(
-    'UPDATE utilisateurs SET fcm_token = NULL WHERE id = $1 AND fcm_token = $2',
+    'DELETE FROM fcm_tokens WHERE user_id = $1 AND fcm_token = $2',
     [patientId, token],
   );
+
+  if (typeof fallbackToken === 'string' && fallbackToken.trim() === token) {
+    await pool.query(
+      'UPDATE utilisateurs SET fcm_token = NULL WHERE id = $1 AND fcm_token = $2',
+      [patientId, token],
+    );
+  }
 }
 
 let running = false;
@@ -199,24 +249,50 @@ async function executeRappels(): Promise<RappelRunResult> {
 
   for (const row of rows) {
     try {
-      const outcome = await sendRappelPush(row.fcm_token, buildPayload(row));
+      const tokens = await recupererTokensPatient(row);
+      const payload = buildPayload(row);
+      let auMoinsUnSucces = false;
+      let auMoinsUneErreur = false;
+      let firebaseDesactive = false;
 
-      if (outcome.status === 'sent') {
+      // Envoi a chaque appareil valide du patient proprietaire de la prise.
+      for (const token of tokens) {
+        const outcome = await sendRappelPush(token, payload);
+
+        if (outcome.status === 'sent') {
+          auMoinsUnSucces = true;
+        } else if (outcome.status === 'invalid-token') {
+          try {
+            await nettoyerTokenInvalide(row.patient_id, token, row.fcm_token);
+          } catch (error) {
+            console.error(
+              `[Rappels] Nettoyage du token invalide impossible pour la prise ${row.id} :`,
+              error instanceof Error ? error.message : 'erreur inconnue',
+            );
+          }
+          result.tokensInvalides += 1;
+        } else if (outcome.status === 'not-configured') {
+          // Firebase desactive entre la reservation et l'envoi : on relache le
+          // verrou sans consommer de tentative utile.
+          firebaseDesactive = true;
+        } else {
+          auMoinsUneErreur = true;
+        }
+      }
+
+      if (auMoinsUnSucces) {
+        // Une seule transition, meme si plusieurs appareils ont ete notifies.
         await marquerRappelEnvoye(row.id);
         result.envoyes += 1;
-      } else if (outcome.status === 'invalid-token') {
-        await nettoyerTokenInvalide(row.patient_id, row.fcm_token);
-        await libererVerrou(row.id);
-        result.tokensInvalides += 1;
-      } else if (outcome.status === 'not-configured') {
-        // Firebase desactive entre la reservation et l'envoi : on relache le
-        // verrou sans consommer de tentative utile.
-        await libererVerrou(row.id);
-        result.notificationsDesactivees = true;
-        result.raisonDesactivation = getFcmDisabledReason();
       } else {
         await libererVerrou(row.id);
-        result.echecs += 1;
+        if (firebaseDesactive) {
+          result.notificationsDesactivees = true;
+          result.raisonDesactivation = getFcmDisabledReason();
+        } else if (auMoinsUneErreur || tokens.length === 0) {
+          // Tous les envois ont echoue (ou plus aucun token n'est disponible).
+          result.echecs += 1;
+        }
       }
     } catch (error) {
       // Une erreur inattendue ne doit jamais interrompre les autres rappels.

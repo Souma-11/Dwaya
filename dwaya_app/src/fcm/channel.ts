@@ -20,7 +20,7 @@ export async function creerCanalRappels(): Promise<boolean> {
 
   if (!natif || typeof natif.createRappelChannel !== 'function') {
     console.warn(
-      '[FCM] Module natif DwayaFcmChannel absent : le canal IMPORTANCE_HIGH nΓÇÖest pas cree.'
+      '[FCM] Module natif DwayaFcmChannel absent : le canal IMPORTANCE_HIGH n’est pas créé.',
     );
     return false;
   }
