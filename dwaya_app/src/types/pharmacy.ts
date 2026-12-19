@@ -1,4 +1,6 @@
-export type StatutStock = 'DISPONIBLE' | 'RUPTURE' | 'A_CONFIRMER';
+import {COLORS, STATUT_UI, Statut} from '../constants/theme';
+
+export type StatutStock = Statut;
 
 export interface Coordinates {
   latitude: number;
@@ -13,6 +15,7 @@ export interface PharmacieStockBrut {
   latitude: number;
   longitude: number;
   medicament: string;
+  dci?: string;
   dosage: string;
   forme: string;
   statutDeclare: StatutStock;
@@ -25,21 +28,23 @@ export interface PharmacieResultat extends PharmacieStockBrut {
   distanceKm: number | null;
 }
 
+/** Alias aligné sur la charte figée (`constants/theme.ts`). */
 export const DWAYA_COLORS = {
-  navy: '#18304D',
-  teal: '#07808C',
-  mint: '#43C6AC',
-  background: '#F8FAFC',
-  white: '#FFFFFF',
-  textPrimary: '#0F172A',
-  textMuted: '#475569',
-  border: '#CBD5E1',
-  statusDisponible: '#059669',
-  statusDisponibleBg: '#ECFDF5',
-  statusConfirmer: '#D97706',
-  statusConfirmerBg: '#FFFBEB',
-  statusRupture: '#DC2626',
-  statusRuptureBg: '#FEF2F2',
+  navy: COLORS.bleuNuit,
+  teal: COLORS.turquoise,
+  tealText: COLORS.turquoiseTexte,
+  mint: COLORS.menthe,
+  background: COLORS.fond,
+  white: COLORS.blanc,
+  textPrimary: COLORS.texte,
+  textMuted: COLORS.texteSecondaire,
+  border: COLORS.bordure,
+  statusDisponible: COLORS.disponible,
+  statusDisponibleBg: COLORS.disponibleFond,
+  statusConfirmer: COLORS.aConfirmer,
+  statusConfirmerBg: COLORS.aConfirmerFond,
+  statusRupture: COLORS.rupture,
+  statusRuptureBg: COLORS.ruptureFond,
 } as const;
 
 export const FRESHNESS_LIMIT_MS = 4 * 60 * 60 * 1000; // 4 heures
@@ -48,14 +53,14 @@ export function computeEffectiveStatus(
   statutDeclare: StatutStock,
   verifieLeIso: string,
   nowMs: number = Date.now(),
-): { statutEffectif: StatutStock; estPerime4h: boolean } {
+): {statutEffectif: StatutStock; estPerime4h: boolean} {
   const verifiedMs = new Date(verifieLeIso).getTime();
   const estPerime4h = Number.isNaN(verifiedMs) || nowMs - verifiedMs > FRESHNESS_LIMIT_MS;
 
   if (estPerime4h) {
-    return { statutEffectif: 'A_CONFIRMER', estPerime4h: true };
+    return {statutEffectif: 'A_CONFIRMER', estPerime4h: true};
   }
-  return { statutEffectif: statutDeclare, estPerime4h: false };
+  return {statutEffectif: statutDeclare, estPerime4h: false};
 }
 
 export function calculateDistanceKm(from: Coordinates, to: Coordinates): number {
@@ -117,27 +122,11 @@ export function getStatusMeta(statut: StatutStock): {
   bgColor: string;
   markerHex: string;
 } {
-  switch (statut) {
-    case 'DISPONIBLE':
-      return {
-        label: 'Disponible',
-        color: DWAYA_COLORS.statusDisponible,
-        bgColor: DWAYA_COLORS.statusDisponibleBg,
-        markerHex: '#059669',
-      };
-    case 'A_CONFIRMER':
-      return {
-        label: 'À confirmer',
-        color: DWAYA_COLORS.statusConfirmer,
-        bgColor: DWAYA_COLORS.statusConfirmerBg,
-        markerHex: '#D97706',
-      };
-    case 'RUPTURE':
-      return {
-        label: 'Rupture',
-        color: DWAYA_COLORS.statusRupture,
-        bgColor: DWAYA_COLORS.statusRuptureBg,
-        markerHex: '#DC2626',
-      };
-  }
+  const meta = STATUT_UI[statut];
+  return {
+    label: meta.label,
+    color: meta.color,
+    bgColor: meta.bg,
+    markerHex: meta.color,
+  };
 }

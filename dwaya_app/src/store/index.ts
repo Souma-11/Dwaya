@@ -4,6 +4,7 @@
 import {configureStore, createListenerMiddleware, isAnyOf} from '@reduxjs/toolkit';
 import authReducer, {sessionExpired, logout} from './slices/authSlice';
 import medicamentReducer, {resetMedicaments} from './slices/medicamentSlice';
+import partageReducer, {resetPartage} from './slices/partageSlice';
 import {setUnauthorizedHandler} from '../services/api';
 
 // Vide les données de la pharmacie dès que la session se termine (déconnexion ou 401)
@@ -12,6 +13,7 @@ listener.startListening({
   matcher: isAnyOf(logout.fulfilled, logout.rejected, sessionExpired),
   effect: (_action, api) => {
     api.dispatch(resetMedicaments());
+    api.dispatch(resetPartage());
   },
 });
 
@@ -19,6 +21,7 @@ export const store = configureStore({
   reducer: {
     auth: authReducer,
     medicaments: medicamentReducer,
+    partage: partageReducer,
   },
   middleware: getDefault => getDefault().prepend(listener.middleware),
 });

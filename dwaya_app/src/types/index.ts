@@ -93,3 +93,55 @@ export interface UpdateStatutPayload {
   medicamentId: string;
   statut: MedicamentStatut;
 }
+
+export type LienStatut = 'EN_ATTENTE' | 'ACCEPTE';
+
+export type PriseStatut = 'PREVU' | 'A_PRENDRE' | 'PRIS';
+
+export interface PersonneLien {
+  id: string;
+  prenom: string;
+  nom: string;
+  email: string;
+}
+
+export interface LienAidant {
+  id: string;
+  statut: LienStatut;
+  creeLe: string;
+  aidant?: PersonneLien;
+  patient?: PersonneLien;
+}
+
+export interface Prise {
+  id: string;
+  serieId: string;
+  medicamentNom: string;
+  dosage: string;
+  heurePrevue?: string;
+  statut: PriseStatut;
+  rappelActif: boolean;
+}
+
+export interface PlanningPartage {
+  patient: {
+    id: string;
+    prenom: string;
+    nom: string;
+  };
+  prises: Prise[];
+  genereLe: string;
+}
+
+export interface PartageState {
+  lien: LienAidant | null;
+  lienCharge: boolean;
+  planning: PlanningPartage | null;
+  isLoading: boolean;
+  planningLoading: boolean;
+  isSubmitting: boolean;
+  error: string | null;
+  planningError: string | null;
+  notice: string | null;
+  lastSync: string | null;
+}

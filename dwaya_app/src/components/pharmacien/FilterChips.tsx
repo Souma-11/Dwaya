@@ -20,7 +20,10 @@ interface Props {
 }
 
 const FilterChips: React.FC<Props> = ({value, onChange, counts}) => (
-  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+  <ScrollView
+    horizontal
+    showsHorizontalScrollIndicator={false}
+    contentContainerStyle={styles.row}>
     {OPTIONS.map(o => {
       const selected = o.key === value;
       return (
@@ -41,13 +44,13 @@ const FilterChips: React.FC<Props> = ({value, onChange, counts}) => (
 );
 
 const styles = StyleSheet.create({
-  row: {paddingHorizontal: 16, paddingVertical: 8, gap: 8},
+  row: {paddingHorizontal: 16, paddingVertical: 10, gap: 8},
   chip: {
     minHeight: SIZES.boutonMin,
     paddingHorizontal: 16,
-    borderRadius: 24,
+    borderRadius: SIZES.rayonPill,
     borderWidth: 1.5,
-    borderColor: COLORS.bordure,
+    borderColor: COLORS.bordureClaire,
     backgroundColor: COLORS.blanc,
     justifyContent: 'center',
   },

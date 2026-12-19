@@ -13,8 +13,6 @@ async function requete<T>(
   const jeton = await bearer(config);
   const enTetes: Record<string, string> = {
     'Content-Type': 'application/json',
-    // Tolere en Phase 0 ; a remplacer par le seul JWT en Phase 1.
-    'x-user-id': config.userId,
   };
   if (jeton) enTetes.Authorization = `Bearer ${jeton}`;
 
@@ -27,7 +25,7 @@ async function requete<T>(
 
   if (!reponse.ok) {
     const detail = await reponse.text();
-    throw new Error(`${methode} ${chemin} ΓåÆ HTTP ${reponse.status} : ${detail}`);
+    throw new Error(`${methode} ${chemin} → HTTP ${reponse.status} : ${detail}`);
   }
 
   return (await reponse.json()) as T;
@@ -36,7 +34,6 @@ async function requete<T>(
 export function enregistrerFcmToken(config: FcmConfig, fcmToken: string) {
   return requete<{ message: string }>(config, '/api/fcm/token', 'POST', {
     fcmToken,
-    userId: config.userId,
     plateforme: 'android',
   });
 }
@@ -47,24 +44,25 @@ export function dissocierFcmToken(config: FcmConfig, fcmToken: string) {
     config,
     '/api/fcm/token',
     'DELETE',
-    { fcmToken, userId: config.userId }
+    { fcmToken },
   );
 }
 
 /**
- * Sans `fcmToken`, le backend resout les tokens enregistres pour userId :
- * c'est le seul moyen de verifier que la dissociation a bien eu lieu.
+ * Envoie un push de test vers les appareils enregistrés pour le compte JWT.
  */
 export function demanderPushTest(
   config: FcmConfig,
-  fcmToken?: string,
   titre?: string,
-  corps?: string
+  corps?: string,
 ) {
-  return requete<{ envoyes: number }>(config, '/api/fcm/test', 'POST', {
-    ...(fcmToken ? { fcmToken } : {}),
-    userId: config.userId,
-    ...(titre ? { titre } : {}),
-    ...(corps ? { corps } : {}),
-  });
+  return requete<{ envoyes: number; simules?: number; mode?: string }>(
+    config,
+    '/api/fcm/test',
+    'POST',
+    {
+      ...(titre ? { titre } : {}),
+      ...(corps ? { corps } : {}),
+    },
+  );
 }

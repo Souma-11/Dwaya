@@ -2,6 +2,13 @@
 // DWAYA – Formatage des dates (toujours à l'heure de Tunis)
 // ============================================================
 import {TIMEZONE} from '../constants';
+import {Prise} from '../types';
+
+export interface GroupeJour {
+  cle: string;
+  jour: string;
+  prises: Prise[];
+}
 
 export const formatDateTime = (iso: string): string => {
   try {
@@ -18,7 +25,7 @@ export const formatDateTime = (iso: string): string => {
   }
 };
 
-export const formatTime = (iso: string | null): string => {
+export const formatTime = (iso: string | null | undefined): string => {
   if (!iso) {
     return '—';
   }
@@ -53,3 +60,79 @@ export const formatRelative = (iso: string, now: number = Date.now()): string =>
 /** Vrai si la dernière vérification dépasse le seuil de fraîcheur (4 h par défaut). */
 export const isStale = (iso: string, hours: number, now: number = Date.now()): boolean =>
   now - new Date(iso).getTime() > hours * 3600 * 1000;
+
+export const getTodayTunisIso = (now: Date = new Date()): string => {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: TIMEZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(now);
+    const y = parts.find(p => p.type === 'year')?.value ?? '2026';
+    const m = parts.find(p => p.type === 'month')?.value ?? '01';
+    const d = parts.find(p => p.type === 'day')?.value ?? '01';
+    return `${y}-${m}-${d}`;
+  } catch {
+    return new Date(now.getTime() + 3600 * 1000).toISOString().slice(0, 10);
+  }
+};
+
+export const cleJourTunis = (date: Date): string => getTodayTunisIso(date);
+
+export const formatJourCourtTunis = (iso: string): string => {
+  try {
+    return new Intl.DateTimeFormat('fr-FR', {
+      timeZone: TIMEZONE,
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+    }).format(new Date(iso));
+  } catch {
+    return iso.slice(0, 10);
+  }
+};
+
+export const isValidIsoDate = (value: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+};
+
+export const groupPrisesParJour = (prises: Prise[]): GroupeJour[] => {
+  const groupes = new Map<string, Prise[]>();
+
+  prises.forEach(prise => {
+    const date = prise.heurePrevue
+      ? new Date(prise.heurePrevue)
+      : new Date();
+    let jour: string;
+    try {
+      jour = new Intl.DateTimeFormat('fr-FR', {
+        timeZone: TIMEZONE,
+        weekday: 'long',
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+      }).format(date);
+    } catch {
+      jour = prise.heurePrevue ?? '';
+    }
+    const list = groupes.get(jour) ?? [];
+    list.push(prise);
+    groupes.set(jour, list);
+  });
+
+  return Array.from(groupes.entries()).map(([jour, items]) => ({
+    cle: jour,
+    jour,
+    prises: items,
+  }));
+};

@@ -1,18 +1,52 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SearchScreen } from '../SearchScreen';
-import { PrescriptionsScreen } from '../PrescriptionsScreen';
-import { PlanningPatientScreen } from './PlanningPatientScreen';
-import { PartageAidantScreen } from './PartageAidantScreen';
-import { useAppDispatch } from '../../hooks/useAppStore';
-import { logout } from '../../store/slices/authSlice';
-import { COLORS, FONTS } from '../../constants/theme';
+// ============================================================
+// DWAYA – Espace Patient (4 onglets principaux + barre élevée)
+// ============================================================
+import React, {useState} from 'react';
+import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {SearchScreen} from '../SearchScreen';
+import {PrescriptionsScreen} from '../PrescriptionsScreen';
+import {PlanningPatientScreen} from './PlanningPatientScreen';
+import {PartageAidantScreen} from './PartageAidantScreen';
+import {
+  IconClock,
+  IconDocument,
+  IconMapPin,
+  IconUsers,
+} from '../../components/ui/DwayaIcons';
+import {COLORS, FONTS, SHADOWS, SIZES} from '../../constants/theme';
 
 type PatientTab = 'RECHERCHE' | 'PLANNING' | 'ORDONNANCES' | 'PARTAGE';
 
-export const EspacePatientScreen: React.FC = () => {
-  const dispatch = useAppDispatch();
+interface Props {
+  navigation?: {
+    navigate?: (screen: string, params?: unknown) => void;
+  };
+  route?: unknown;
+}
+
+const TABS: Array<{key: PatientTab; label: string}> = [
+  {key: 'RECHERCHE', label: 'Carte'},
+  {key: 'PLANNING', label: 'Planning'},
+  {key: 'ORDONNANCES', label: 'Ordonnances'},
+  {key: 'PARTAGE', label: 'Aidant'},
+];
+
+const renderTabIcon = (key: PatientTab, active: boolean) => {
+  const color = active ? COLORS.turquoiseTexte : COLORS.texteSecondaire;
+  if (key === 'PLANNING') {
+    return <IconClock size={20} color={color} />;
+  }
+  if (key === 'ORDONNANCES') {
+    return <IconDocument size={20} color={color} />;
+  }
+  if (key === 'PARTAGE') {
+    return <IconUsers size={20} color={color} />;
+  }
+  return <IconMapPin size={20} color={color} />;
+};
+
+export const EspacePatientScreen: React.FC<Props> = () => {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<PatientTab>('RECHERCHE');
 
@@ -30,55 +64,28 @@ export const EspacePatientScreen: React.FC = () => {
         )}
       </View>
 
-      <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-        <Pressable
-          onPress={() => setActiveTab('RECHERCHE')}
-          style={[styles.tabItem, activeTab === 'RECHERCHE' && styles.tabItemActive]}
-          accessibilityRole="button"
-        >
-          <Text style={[styles.tabText, activeTab === 'RECHERCHE' && styles.tabTextActive]}>
-            Carte
-          </Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => setActiveTab('PLANNING')}
-          style={[styles.tabItem, activeTab === 'PLANNING' && styles.tabItemActive]}
-          accessibilityRole="button"
-        >
-          <Text style={[styles.tabText, activeTab === 'PLANNING' && styles.tabTextActive]}>
-            Planning
-          </Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => setActiveTab('ORDONNANCES')}
-          style={[styles.tabItem, activeTab === 'ORDONNANCES' && styles.tabItemActive]}
-          accessibilityRole="button"
-        >
-          <Text style={[styles.tabText, activeTab === 'ORDONNANCES' && styles.tabTextActive]}>
-            Ordonnances
-          </Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => setActiveTab('PARTAGE')}
-          style={[styles.tabItem, activeTab === 'PARTAGE' && styles.tabItemActive]}
-          accessibilityRole="button"
-        >
-          <Text style={[styles.tabText, activeTab === 'PARTAGE' && styles.tabTextActive]}>
-            Aidant
-          </Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => dispatch(logout())}
-          style={styles.logoutBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Se déconnecter"
-        >
-          <Text style={styles.logoutText}>Quitter</Text>
-        </Pressable>
+      <View style={[styles.tabBar, {paddingBottom: Math.max(insets.bottom, 10)}]}>
+        {TABS.map(tab => {
+          const active = activeTab === tab.key;
+          return (
+            <Pressable
+              key={tab.key}
+              onPress={() => setActiveTab(tab.key)}
+              style={[styles.tabItem, active && styles.tabItemActive]}
+              accessibilityRole="tab"
+              accessibilityState={{selected: active}}
+              accessibilityLabel={tab.label}>
+              <View style={[styles.iconWrap, active && styles.iconWrapActive]}>
+                {renderTabIcon(tab.key, active)}
+              </View>
+              <Text
+                style={[styles.tabText, active && styles.tabTextActive]}
+                numberOfLines={1}>
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
@@ -87,7 +94,7 @@ export const EspacePatientScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: COLORS.fond,
   },
   content: {
     flex: 1,
@@ -97,21 +104,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: COLORS.blanc,
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-    paddingHorizontal: 6,
+    borderTopColor: COLORS.bordureClaire,
+    paddingHorizontal: 10,
     paddingTop: 8,
-    gap: 4,
+    gap: 6,
+    ...SHADOWS.floatingBar,
   },
   tabItem: {
     flex: 1,
-    minHeight: 48,
-    borderRadius: 10,
+    minHeight: 54,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingVertical: 4,
     paddingHorizontal: 2,
   },
   tabItemActive: {
-    backgroundColor: '#E6F4F1',
+    backgroundColor: COLORS.turquoiseClair,
+  },
+  iconWrap: {
+    marginBottom: 2,
+  },
+  iconWrapActive: {
+    transform: [{scale: 1.05}],
   },
   tabText: {
     fontFamily: FONTS.texteMedium,
@@ -119,22 +134,8 @@ const styles = StyleSheet.create({
     color: COLORS.texteSecondaire,
   },
   tabTextActive: {
+    fontFamily: FONTS.texteBold,
     color: COLORS.turquoiseTexte,
-    fontWeight: '700',
-  },
-  logoutBtn: {
-    minHeight: 48,
-    paddingHorizontal: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoutText: {
-    fontFamily: FONTS.texteMedium,
-    fontSize: 12,
-    color: COLORS.texte,
   },
 });
 

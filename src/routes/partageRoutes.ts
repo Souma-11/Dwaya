@@ -5,6 +5,7 @@ import { pool } from '../config/db';
 import { authenticateJWT, requireRole } from '../middlewares/auth';
 
 const router = Router();
+const uuidSchema = z.string().uuid();
 
 router.use(authenticateJWT, requireRole('PATIENT'));
 
@@ -17,6 +18,7 @@ router.get('/', async (req: Request, res: Response) => {
   const result = await pool.query<{
     id: string;
     statut: 'EN_ATTENTE' | 'ACCEPTE';
+    invite_par: string | null;
     cree_le: string;
     aidant_id: string;
     aidant_nom: string;
@@ -24,6 +26,7 @@ router.get('/', async (req: Request, res: Response) => {
   }>(
     `SELECT l.id,
             l.statut,
+            l.invite_par,
             l.cree_le,
             u.id AS aidant_id,
             u.nom AS aidant_nom,
@@ -39,6 +42,7 @@ router.get('/', async (req: Request, res: Response) => {
     liens: result.rows.map((r) => ({
       id: r.id,
       statut: r.statut,
+      invitePar: r.invite_par,
       creeLe: new Date(r.cree_le).toISOString(),
       aidant: {
         id: r.aidant_id,
@@ -53,7 +57,10 @@ router.get('/', async (req: Request, res: Response) => {
 router.post('/inviter', async (req: Request, res: Response) => {
   const parsed = inviterAidantSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Adresse e-mail de l’aidant invalide' });
+    res.status(400).json({
+      error: 'Adresse e-mail de l’aidant invalide',
+      details: parsed.error.issues,
+    });
     return;
   }
 
@@ -99,6 +106,7 @@ router.post('/inviter', async (req: Request, res: Response) => {
       lien: {
         id: lienId,
         statut: 'EN_ATTENTE',
+        invitePar: req.user!.id,
         creeLe: new Date(inserted.rows[0].cree_le).toISOString(),
         aidant,
       },
@@ -117,37 +125,64 @@ router.post('/inviter', async (req: Request, res: Response) => {
   }
 });
 
+// POST /api/partage/:lienId/accepter : le patient accepte une demande initiée par l'aidant
 router.post('/:lienId/accepter', async (req: Request, res: Response) => {
-  const lienId = String(req.params.lienId ?? '');
-  const updated = await pool.query<{ aidant_nom: string }>(
-    `UPDATE liens_aidant l
-     SET statut = 'ACCEPTE'
-     FROM utilisateurs u
-     WHERE l.id = $1
-       AND l.patient_id = $2
-       AND l.statut = 'EN_ATTENTE'
-       AND u.id = l.aidant_id
-     RETURNING u.nom AS aidant_nom`,
-    [lienId, req.user!.id],
-  );
-
-  if (updated.rowCount === 0) {
-    res.status(404).json({ error: 'Invitation aidant introuvable ou déjà traitée' });
+  const idParsed = uuidSchema.safeParse(req.params.lienId);
+  if (!idParsed.success) {
+    res.status(400).json({ error: 'Identifiant de lien invalide', details: idParsed.error.issues });
     return;
   }
 
+  const courant = await pool.query<{
+    statut: 'EN_ATTENTE' | 'ACCEPTE';
+    invite_par: string | null;
+    aidant_nom: string;
+  }>(
+    `SELECT l.statut, l.invite_par, u.nom AS aidant_nom
+     FROM liens_aidant l
+     JOIN utilisateurs u ON u.id = l.aidant_id
+     WHERE l.id = $1 AND l.patient_id = $2`,
+    [idParsed.data, req.user!.id],
+  );
+  const row = courant.rows[0];
+  if (!row) {
+    res.status(404).json({ error: 'Invitation aidant introuvable' });
+    return;
+  }
+
+  if (row.statut === 'EN_ATTENTE' && row.invite_par === req.user!.id) {
+    res.status(403).json({
+      error: 'Cette invitation attend l’acceptation de l’aidant.',
+    });
+    return;
+  }
+
+  if (row.statut === 'EN_ATTENTE') {
+    await pool.query(
+      `UPDATE liens_aidant
+       SET statut = 'ACCEPTE'
+       WHERE id = $1 AND patient_id = $2 AND statut = 'EN_ATTENTE'`,
+      [idParsed.data, req.user!.id],
+    );
+  }
+
   res.status(200).json({
-    message: 'Invitation acceptée',
-    aidantNom: updated.rows[0].aidant_nom,
+    message: 'Demande acceptée',
+    aidantNom: row.aidant_nom,
   });
 });
 
 // DELETE /api/partage/:lienId : révocation immédiate par suppression de la ligne en base
 router.delete('/:lienId', async (req: Request, res: Response) => {
-  const lienId = String(req.params.lienId ?? '');
+  const idParsed = uuidSchema.safeParse(req.params.lienId);
+  if (!idParsed.success) {
+    res.status(400).json({ error: 'Identifiant de lien invalide', details: idParsed.error.issues });
+    return;
+  }
+
   const deleted = await pool.query(
     'DELETE FROM liens_aidant WHERE id = $1 AND patient_id = $2',
-    [lienId, req.user!.id],
+    [idParsed.data, req.user!.id],
   );
 
   if (deleted.rowCount === 0) {

@@ -23,6 +23,7 @@ export async function executerCycleRappels(): Promise<{
   transitionsAPrendre: number;
   rappelsTraites: number;
   rappelsEnvoyes: number;
+  mode: 'fcm_v1' | 'simulation';
 }> {
   // 1. Transition systématique PREVU -> A_PRENDRE dès que l'heure prévue est atteinte
   const transitionRes = await pool.query(
@@ -57,6 +58,7 @@ export async function executerCycleRappels(): Promise<{
   );
 
   let rappelsEnvoyes = 0;
+  let lastMode: 'fcm_v1' | 'simulation' = 'simulation';
 
   for (const prise of claimedRes.rows) {
     try {
@@ -77,6 +79,7 @@ export async function executerCycleRappels(): Promise<{
           medicamentNom: prise.medicament_nom,
         },
       });
+      lastMode = resultat.mode;
 
       if (resultat.invalides.length > 0) {
         await pool.query('DELETE FROM fcm_tokens WHERE fcm_token = ANY($1::text[])', [
@@ -85,7 +88,9 @@ export async function executerCycleRappels(): Promise<{
       }
 
       if (resultat.envoyes > 0) {
-        rappelsEnvoyes += 1;
+        if (resultat.mode === 'fcm_v1') {
+          rappelsEnvoyes += 1;
+        }
         await pool.query(
           `UPDATE prises
            SET rappel_envoye_le = NOW(),
@@ -111,6 +116,7 @@ export async function executerCycleRappels(): Promise<{
     transitionsAPrendre: transitionRes.rowCount ?? 0,
     rappelsTraites: claimedRes.rowCount ?? 0,
     rappelsEnvoyes,
+    mode: lastMode,
   };
 }
 

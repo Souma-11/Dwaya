@@ -5,6 +5,7 @@ import { pool } from '../config/db';
 import { authenticateJWT, requireRole } from '../middlewares/auth';
 
 const router = Router();
+const uuidSchema = z.string().uuid();
 
 router.use(authenticateJWT, requireRole('PATIENT'));
 
@@ -26,10 +27,10 @@ interface PriseRow {
   serie_id: string;
   medicament_nom: string;
   dosage: string;
-  heure_prevue: string;
+  heure_prevue: Date | string;
   statut: 'PREVU' | 'A_PRENDRE' | 'PRIS';
   rappel_actif: boolean;
-  rappel_envoye_le: string | null;
+  rappel_envoye_le: Date | string | null;
 }
 
 function getTodayTunisDate(): string {
@@ -39,11 +40,10 @@ function getTodayTunisDate(): string {
     month: '2-digit',
     day: '2-digit',
   }).formatToParts(new Date());
-
-  const year = parts.find((p) => p.type === 'year')?.value ?? '2026';
-  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
-  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
-  return `${year}-${month}-${day}`;
+  const y = parts.find((p) => p.type === 'year')?.value ?? '2026';
+  const m = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const d = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${y}-${m}-${d}`;
 }
 
 function addDaysToIsoDate(dateStr: string, days: number): string {
@@ -53,44 +53,35 @@ function addDaysToIsoDate(dateStr: string, days: number): string {
 }
 
 function formatPrise(row: PriseRow) {
-  const dt = new Date(row.heure_prevue);
-  const dateTunis = new Intl.DateTimeFormat('en-CA', {
+  const dateObj = new Date(row.heure_prevue);
+  const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Africa/Tunis',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(dt);
-
-  const heureTunis = new Intl.DateTimeFormat('fr-TN', {
-    timeZone: 'Africa/Tunis',
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
-  }).format(dt);
-
+    hourCycle: 'h23',
+  }).formatToParts(dateObj);
+  const pick = (t: string) => parts.find((p) => p.type === t)?.value ?? '00';
   return {
     id: row.id,
     serieId: row.serie_id,
     medicamentNom: row.medicament_nom,
     dosage: row.dosage,
-    heurePrevue: dt.toISOString(),
-    dateTunis,
-    heureTunis,
+    heurePrevue: dateObj.toISOString(),
+    dateTunis: `${pick('year')}-${pick('month')}-${pick('day')}`,
+    heureTunis: `${pick('hour')}:${pick('minute')}`,
     statut: row.statut,
     rappelActif: row.rappel_actif,
-    rappelEnvoyeLe: row.rappel_envoye_le ? new Date(row.rappel_envoye_le).toISOString() : null,
+    rappelEnvoyeLe: row.rappel_envoye_le
+      ? new Date(row.rappel_envoye_le).toISOString()
+      : null,
   };
 }
 
-// GET /api/prises : liste des prises du patient + résumé des séries sur 7 jours
+// GET /api/prises : planning des prises et résumé par série
 router.get('/', async (req: Request, res: Response) => {
-  await pool.query(
-    `UPDATE prises
-     SET statut = 'A_PRENDRE'
-     WHERE patient_id = $1 AND statut = 'PREVU' AND heure_prevue <= NOW()`,
-    [req.user!.id],
-  );
-
   const result = await pool.query<PriseRow>(
     `SELECT id, serie_id, medicament_nom, dosage, heure_prevue, statut, rappel_actif, rappel_envoye_le
      FROM prises
@@ -149,7 +140,10 @@ router.get('/', async (req: Request, res: Response) => {
 router.post('/', async (req: Request, res: Response) => {
   const parsed = createSerieSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Données de traitement invalides', details: parsed.error.flatten() });
+    res.status(400).json({
+      error: 'Données de traitement invalides',
+      details: parsed.error.issues,
+    });
     return;
   }
 
@@ -185,13 +179,21 @@ router.post('/', async (req: Request, res: Response) => {
 
 // PATCH /api/prises/:id : Marquer Pris ou activer/désactiver le rappel
 router.patch('/:id', async (req: Request, res: Response) => {
-  const parsed = patchPriseSchema.safeParse(req.body ?? { statut: 'PRIS' });
-  if (!parsed.success) {
-    res.status(400).json({ error: 'Paramètres de mise à jour invalides' });
+  const idParsed = uuidSchema.safeParse(req.params.id);
+  if (!idParsed.success) {
+    res.status(400).json({ error: 'Identifiant de prise invalide', details: idParsed.error.issues });
     return;
   }
 
-  const priseId = String(req.params.id ?? '');
+  const parsed = patchPriseSchema.safeParse(req.body ?? { statut: 'PRIS' });
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Paramètres de mise à jour invalides',
+      details: parsed.error.issues,
+    });
+    return;
+  }
+
   const statut = parsed.data.statut ?? (parsed.data.rappelActif === undefined ? 'PRIS' : undefined);
   const rappelActif = parsed.data.rappelActif;
 
@@ -201,7 +203,7 @@ router.patch('/:id', async (req: Request, res: Response) => {
          rappel_actif = COALESCE($2, rappel_actif)
      WHERE id = $3 AND patient_id = $4
      RETURNING id, serie_id, medicament_nom, dosage, heure_prevue, statut, rappel_actif, rappel_envoye_le`,
-    [statut ?? null, rappelActif ?? null, priseId, req.user!.id],
+    [statut ?? null, rappelActif ?? null, idParsed.data, req.user!.id],
   );
 
   if (updated.rowCount === 0) {
@@ -214,10 +216,15 @@ router.patch('/:id', async (req: Request, res: Response) => {
 
 // DELETE /api/prises/serie/:serieId : suppression de toute la série (7 jours)
 router.delete('/serie/:serieId', async (req: Request, res: Response) => {
-  const serieId = String(req.params.serieId ?? '');
+  const serieParsed = uuidSchema.safeParse(req.params.serieId);
+  if (!serieParsed.success) {
+    res.status(400).json({ error: 'Identifiant de série invalide', details: serieParsed.error.issues });
+    return;
+  }
+
   const deleted = await pool.query(
     'DELETE FROM prises WHERE serie_id = $1 AND patient_id = $2',
-    [serieId, req.user!.id],
+    [serieParsed.data, req.user!.id],
   );
 
   if (deleted.rowCount === 0) {
@@ -230,10 +237,15 @@ router.delete('/serie/:serieId', async (req: Request, res: Response) => {
 
 // DELETE /api/prises/:id : suppression d'une prise unitaire
 router.delete('/:id', async (req: Request, res: Response) => {
-  const priseId = String(req.params.id ?? '');
+  const idParsed = uuidSchema.safeParse(req.params.id);
+  if (!idParsed.success) {
+    res.status(400).json({ error: 'Identifiant de prise invalide', details: idParsed.error.issues });
+    return;
+  }
+
   const deleted = await pool.query(
     'DELETE FROM prises WHERE id = $1 AND patient_id = $2',
-    [priseId, req.user!.id],
+    [idParsed.data, req.user!.id],
   );
 
   if (deleted.rowCount === 0) {

@@ -76,14 +76,14 @@ function safeUser(user: UserRecord) {
 export async function register(req: Request, res: Response): Promise<void> {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid registration data', details: parsed.error.issues });
+    res.status(400).json({ error: 'Données d’inscription invalides', details: parsed.error.issues });
     return;
   }
 
   const { nom, email, password, role, consentement_rgpd } = parsed.data;
   const fcmToken = parsed.data.fcm_token ?? parsed.data.fcmToken ?? null;
   if (consentement_rgpd !== true) {
-    res.status(400).json({ error: 'RGPD consent is required' });
+    res.status(400).json({ error: 'Le consentement RGPD explicite est obligatoire' });
     return;
   }
 
@@ -109,7 +109,7 @@ export async function register(req: Request, res: Response): Promise<void> {
       'code' in error &&
       error.code === '23505'
     ) {
-      res.status(409).json({ error: 'An account with this email already exists' });
+      res.status(409).json({ error: 'Un compte existe déjà avec cette adresse e-mail' });
       return;
     }
     throw error;
@@ -119,7 +119,7 @@ export async function register(req: Request, res: Response): Promise<void> {
 export async function login(req: Request, res: Response): Promise<void> {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid login data', details: parsed.error.issues });
+    res.status(400).json({ error: 'Données de connexion invalides', details: parsed.error.issues });
     return;
   }
 
@@ -134,7 +134,7 @@ export async function login(req: Request, res: Response): Promise<void> {
   );
   const user = result.rows[0];
   if (!user || !(await bcrypt.compare(password, user.mot_de_passe_hash))) {
-    res.status(401).json({ error: 'Invalid email or password' });
+    res.status(401).json({ error: 'Identifiants incorrects' });
     return;
   }
 
@@ -150,7 +150,7 @@ export async function updateFcmToken(
 ): Promise<void> {
   const parsed = fcmTokenSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid FCM token data', details: parsed.error.issues });
+    res.status(400).json({ error: 'Jeton FCM invalide', details: parsed.error.issues });
     return;
   }
 

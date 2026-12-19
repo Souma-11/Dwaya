@@ -11,12 +11,12 @@ import {
 const router = Router();
 
 const registerTokenSchema = z.object({
-  fcmToken: z.string().min(10),
+  fcmToken: z.string().min(10).max(4096),
   plateforme: z.enum(['android', 'ios']).default('android'),
 });
 
 const deleteTokenSchema = z.object({
-  fcmToken: z.string().min(10).optional(),
+  fcmToken: z.string().min(10).max(4096).optional(),
 });
 
 const testPushSchema = z.object({
@@ -31,42 +31,29 @@ router.post('/token', authenticateJWT, async (req: Request, res: Response) => {
     return;
   }
 
-  const userId = req.user!.id;
-  const { fcmToken, plateforme } = parsed.data;
-
-  await enregistrerFcmToken(userId, fcmToken, plateforme);
-
+  await enregistrerFcmToken(req.user!.id, parsed.data.fcmToken, parsed.data.plateforme);
   res.status(200).json({ message: 'Token FCM enregistré' });
 });
 
 router.delete('/token', authenticateJWT, async (req: Request, res: Response) => {
-  const parsed = deleteTokenSchema.safeParse(req.body);
+  const parsed = deleteTokenSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid FCM delete payload' });
+    res.status(400).json({ error: 'Invalid FCM delete payload', details: parsed.error.issues });
     return;
   }
 
-  const userId = req.user!.id;
-  const { fcmToken } = parsed.data;
-
-  const dissocies = await dissocierFcmToken(userId, fcmToken);
-
-  res.status(200).json({
-    message: 'Token FCM dissocié',
-    dissocies,
-  });
+  const dissocies = await dissocierFcmToken(req.user!.id, parsed.data.fcmToken);
+  res.status(200).json({ message: 'Token FCM dissocié', dissocies });
 });
 
 router.post('/test', authenticateJWT, async (req: Request, res: Response) => {
   const parsed = testPushSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid push test payload' });
+    res.status(400).json({ error: 'Invalid push test payload', details: parsed.error.issues });
     return;
   }
 
   const userId = req.user!.id;
-  const { titre, corps } = parsed.data;
-
   const rows = await pool.query<{ fcm_token: string }>(
     'SELECT fcm_token FROM fcm_tokens WHERE user_id = $1',
     [userId],
@@ -75,8 +62,8 @@ router.post('/test', authenticateJWT, async (req: Request, res: Response) => {
 
   const resultat = await envoyerNotificationPush({
     tokens,
-    title: titre ?? 'Dwaya — Rappel de prise',
-    body: corps ?? 'Il est temps de prendre votre médicament.',
+    title: parsed.data.titre ?? 'Dwaya — Rappel de prise',
+    body: parsed.data.corps ?? 'Il est temps de prendre votre médicament.',
     data: { type: 'TEST_RAPPEL', userId },
   });
 
@@ -87,7 +74,8 @@ router.post('/test', authenticateJWT, async (req: Request, res: Response) => {
   }
 
   res.status(200).json({
-    envoyes: resultat.envoyes,
+    envoyes: resultat.mode === 'fcm_v1' ? resultat.envoyes : 0,
+    simules: resultat.mode === 'simulation' ? resultat.envoyes : 0,
     mode: resultat.mode,
   });
 });

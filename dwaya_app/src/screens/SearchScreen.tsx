@@ -1,34 +1,53 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+// ============================================================
+// DWAYA – Écrans 3 & 4 : Recherche & Carte OSM (F2 / F3)
+// ============================================================
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Linking,
   PermissionsAndroid,
   Platform,
-  SafeAreaView,
-  StatusBar,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import Geolocation from '@react-native-community/geolocation';
-import { PharmacyMap } from '../components/PharmacyMap';
-import { searchMedications } from '../services/dwayaApi';
+import {PharmacyMap} from '../components/PharmacyMap';
+import HeroHeader from '../components/ui/HeroHeader';
+import EmptyState from '../components/ui/EmptyState';
+import StatutBadge from '../components/ui/StatutBadge';
+import {
+  IconClock,
+  IconClose,
+  IconLogout,
+  IconMapPin,
+  IconNavigation,
+  IconSearch,
+} from '../components/ui/DwayaIcons';
+import {searchMedications} from '../services/dwayaApi';
+import {useAppDispatch} from '../hooks/useAppStore';
+import {logout} from '../store/slices/authSlice';
+import {COLORS, FONTS, SHADOWS, SIZES} from '../constants/theme';
 import {
   Coordinates,
-  DWAYA_COLORS,
   formatFreshnessLabel,
-  getStatusMeta,
   PharmacieResultat,
 } from '../types/pharmacy';
 
 type FilterMode = 'TOUS' | 'DISPONIBLE' | 'FRAIS_4H';
 type ViewMode = 'CARTE' | 'LISTE';
 
+const SUGGESTIONS = ['Doliprane', 'Metformine', 'Ventoline', 'Amlodipine', 'Levothyrox', 'Kardegic'];
+
 export const SearchScreen: React.FC = () => {
+  const dispatch = useAppDispatch();
   const [query, setQuery] = useState<string>('Doliprane');
+  const [debouncedQuery, setDebouncedQuery] = useState<string>('Doliprane');
   const [filterMode, setFilterMode] = useState<FilterMode>('TOUS');
   const [viewMode, setViewMode] = useState<ViewMode>('CARTE');
   const [gpsActif, setGpsActif] = useState<boolean>(false);
@@ -37,6 +56,17 @@ export const SearchScreen: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedPharmacy, setSelectedPharmacy] = useState<PharmacieResultat | null>(null);
+
+  // Debounce 350 ms pour éviter de saturer l'API à chaque touche
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      setDebouncedQuery(trimmed);
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedQuery(trimmed), 350);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   const requestGpsPosition = useCallback(async () => {
     try {
@@ -52,7 +82,7 @@ export const SearchScreen: React.FC = () => {
       }
 
       Geolocation.getCurrentPosition(
-        (pos: { coords: { latitude: number; longitude: number } }) => {
+        (pos: {coords: {latitude: number; longitude: number}}) => {
           setUserLocation({
             latitude: pos.coords.latitude,
             longitude: pos.coords.longitude,
@@ -63,7 +93,7 @@ export const SearchScreen: React.FC = () => {
           setGpsActif(false);
           setUserLocation(null);
         },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 },
+        {enableHighAccuracy: true, timeout: 10000, maximumAge: 15000},
       );
     } catch {
       setGpsActif(false);
@@ -75,21 +105,43 @@ export const SearchScreen: React.FC = () => {
     requestGpsPosition();
   }, [requestGpsPosition]);
 
+  const fetchResults = useCallback(async () => {
+    if (debouncedQuery.length < 2) {
+      setRawResults([]);
+      setErrorMsg(null);
+      return;
+    }
+
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const data = await searchMedications({
+        query: debouncedQuery,
+        userLocation,
+        gpsActif,
+      });
+      setRawResults(data);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erreur de recherche');
+      setRawResults([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [debouncedQuery, userLocation, gpsActif]);
+
   useEffect(() => {
     let cancelled = false;
-
-    const loadResults = async () => {
-      if (query.trim().length < 2) {
+    const run = async () => {
+      if (debouncedQuery.length < 2) {
         setRawResults([]);
         setErrorMsg(null);
         return;
       }
-
       setLoading(true);
       setErrorMsg(null);
       try {
         const data = await searchMedications({
-          query,
+          query: debouncedQuery,
           userLocation,
           gpsActif,
         });
@@ -107,12 +159,11 @@ export const SearchScreen: React.FC = () => {
         }
       }
     };
-
-    loadResults();
+    run();
     return () => {
       cancelled = true;
     };
-  }, [query, userLocation, gpsActif]);
+  }, [debouncedQuery, userLocation, gpsActif]);
 
   const results: PharmacieResultat[] = useMemo(() => {
     return rawResults.filter(item => {
@@ -149,166 +200,216 @@ export const SearchScreen: React.FC = () => {
     }
   };
 
-  const renderPharmacyCard = (item: PharmacieResultat, isBottomOverlay: boolean) => {
-    const statusMeta = getStatusMeta(item.statutEffectif);
-    return (
-      <View style={[styles.card, isBottomOverlay && styles.bottomOverlayCard]}>
-        <View style={styles.cardHeader}>
-          <View style={styles.cardTitleBlock}>
-            <Text style={styles.pharmacyName} numberOfLines={1}>
-              {item.nom}
-            </Text>
-            <Text style={styles.medicineSubtitle}>
-              {item.medicament} • {item.dosage} ({item.forme})
-            </Text>
-          </View>
+  const confirmLogout = () => {
+    Alert.alert('Déconnexion', 'Voulez-vous quitter votre session Dwaya ?', [
+      {text: 'Annuler', style: 'cancel'},
+      {text: 'Se déconnecter', style: 'destructive', onPress: () => dispatch(logout())},
+    ]);
+  };
 
-          <View
-            style={[
-              styles.statusBadge,
-              { backgroundColor: statusMeta.bgColor, borderColor: statusMeta.color },
-            ]}
-          >
-            <Text style={[styles.statusBadgeText, { color: statusMeta.color }]}>
-              {statusMeta.label}
-            </Text>
-          </View>
+  const renderPharmacyCard = (item: PharmacieResultat, isBottomOverlay: boolean) => (
+    <View style={[styles.card, isBottomOverlay && styles.bottomOverlayCard]}>
+      <View style={styles.cardHeader}>
+        <View style={styles.cardTitleBlock}>
+          <Text style={styles.pharmacyName} numberOfLines={1}>
+            {item.nom}
+          </Text>
+          <Text style={styles.medicineSubtitle} numberOfLines={1}>
+            {item.medicament} · {item.dosage} ({item.forme})
+          </Text>
         </View>
+        <StatutBadge statut={item.statutEffectif} />
+      </View>
 
-        <Text style={styles.addressText}>{item.adresse}</Text>
-        {item.horaires ? (
-          <Text style={styles.hoursText}>Horaires : {item.horaires}</Text>
-        ) : null}
+      <Text style={styles.addressText} numberOfLines={2}>
+        {item.adresse}
+      </Text>
+      {item.horaires ? (
+        <Text style={styles.hoursText}>Horaires : {item.horaires}</Text>
+      ) : null}
 
-        <View style={styles.metaRow}>
-          <Text style={styles.freshnessText}>{formatFreshnessLabel(item.verifieLe)}</Text>
-          <Text style={styles.distanceText}>
-            {gpsActif && item.distanceKm !== null ? `${item.distanceKm} km` : 'GPS inactif'}
+      <View style={styles.metaRow}>
+        <View style={styles.freshnessPill}>
+          <IconClock size={13} color={item.estPerime4h ? COLORS.warningTexte : COLORS.turquoiseTexte} />
+          <Text
+            style={[
+              styles.freshnessText,
+              item.estPerime4h && styles.freshnessTextWarn,
+            ]}>
+            {formatFreshnessLabel(item.verifieLe)}
           </Text>
         </View>
 
-        <TouchableOpacity
-          onPress={() => openNativeNavigation(item)}
-          accessibilityRole="button"
-          accessibilityLabel={`Lancer l'itinéraire vers ${item.nom}`}
-          style={styles.ctaButton}
-        >
-          <Text style={styles.ctaButtonText}>Itinéraire</Text>
-        </TouchableOpacity>
+        {gpsActif && item.distanceKm !== null ? (
+          <View style={styles.distancePill}>
+            <Text style={styles.distanceText}>{item.distanceKm} km</Text>
+          </View>
+        ) : (
+          <Text style={styles.noDistanceText}>GPS inactif</Text>
+        )}
       </View>
-    );
-  };
+
+      <Pressable
+        onPress={() => openNativeNavigation(item)}
+        accessibilityRole="button"
+        accessibilityLabel={`Lancer l'itinéraire vers ${item.nom}`}
+        style={({pressed}) => [styles.ctaButton, pressed && styles.ctaPressed]}>
+        <IconNavigation size={16} color={COLORS.blanc} />
+        <Text style={styles.ctaButtonText}>Itinéraire</Text>
+      </Pressable>
+    </View>
+  );
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" />
-
-      <View style={styles.header}>
-        <View style={styles.headerTopRow}>
-          <Text style={styles.headerTitle}>Rechercher un médicament</Text>
-          <View style={styles.viewSwitch}>
-            <TouchableOpacity
-              onPress={() => setViewMode('CARTE')}
-              style={[styles.switchBtn, viewMode === 'CARTE' && styles.switchBtnActive]}
-            >
-              <Text style={[styles.switchText, viewMode === 'CARTE' && styles.switchTextActive]}>
-                Carte
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setViewMode('LISTE')}
-              style={[styles.switchBtn, viewMode === 'LISTE' && styles.switchBtnActive]}
-            >
-              <Text style={[styles.switchText, viewMode === 'LISTE' && styles.switchTextActive]}>
-                Liste ({results.length})
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
+    <View style={styles.root}>
+      <HeroHeader
+        compact
+        eyebrow="Disponibilité locale"
+        title="Trouver un médicament"
+        rightSlot={
+          <Pressable
+            onPress={confirmLogout}
+            accessibilityRole="button"
+            accessibilityLabel="Se déconnecter"
+            style={styles.logoutIconBtn}>
+            <IconLogout size={20} color={COLORS.blanc} />
+          </Pressable>
+        }>
+        {/* Barre de recherche */}
         <View style={styles.searchBar}>
+          <IconSearch size={19} color={COLORS.turquoise} />
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Nom du médicament (ex: Doliprane)..."
-            placeholderTextColor={DWAYA_COLORS.textMuted}
+            placeholder="Nom ou DCI (ex : Doliprane, Metformine)"
+            placeholderTextColor={COLORS.texteSecondaire}
             style={styles.searchInput}
             returnKeyType="search"
+            autoCorrect={false}
           />
           {query.length > 0 ? (
-            <TouchableOpacity
+            <Pressable
               onPress={() => setQuery('')}
+              accessibilityRole="button"
               accessibilityLabel="Effacer la recherche"
-              style={styles.clearBtn}
-            >
-              <Text style={styles.clearBtnText}>✕</Text>
-            </TouchableOpacity>
+              style={styles.clearBtn}>
+              <IconClose size={16} color={COLORS.texteSecondaire} />
+            </Pressable>
           ) : null}
         </View>
 
-        <View style={styles.filterRow}>
-          <TouchableOpacity
-            onPress={() => setFilterMode('TOUS')}
-            style={[styles.filterChip, filterMode === 'TOUS' && styles.filterChipActive]}
-          >
-            <Text style={[styles.filterText, filterMode === 'TOUS' && styles.filterTextActive]}>
-              Tous
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setFilterMode('DISPONIBLE')}
-            style={[styles.filterChip, filterMode === 'DISPONIBLE' && styles.filterChipActive]}
-          >
-            <Text style={[styles.filterText, filterMode === 'DISPONIBLE' && styles.filterTextActive]}>
-              Disponibles
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setFilterMode('FRAIS_4H')}
-            style={[styles.filterChip, filterMode === 'FRAIS_4H' && styles.filterChipActive]}
-          >
-            <Text style={[styles.filterText, filterMode === 'FRAIS_4H' && styles.filterTextActive]}>
-              Vérifiés &lt; 4 h
-            </Text>
-          </TouchableOpacity>
+        {/* Suggestions rapides */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.suggestionsRow}>
+          {SUGGESTIONS.map(item => {
+            const active = query.trim().toLowerCase() === item.toLowerCase();
+            return (
+              <Pressable
+                key={item}
+                onPress={() => {
+                  setQuery(item);
+                  setDebouncedQuery(item);
+                }}
+                style={[styles.sugChip, active && styles.sugChipActive]}>
+                <Text style={[styles.sugText, active && styles.sugTextActive]}>
+                  {item}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        {/* Filtres & sélecteur Carte / Liste */}
+        <View style={styles.controlsRow}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterRow}>
+            {(
+              [
+                ['TOUS', 'Tous'],
+                ['DISPONIBLE', 'Disponibles'],
+                ['FRAIS_4H', '< 4 h'],
+              ] as Array<[FilterMode, string]>
+            ).map(([key, label]) => {
+              const active = filterMode === key;
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => setFilterMode(key)}
+                  accessibilityRole="button"
+                  style={[styles.filterChip, active && styles.filterChipActive]}>
+                  <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          <View style={styles.viewSwitch}>
+            <Pressable
+              onPress={() => setViewMode('CARTE')}
+              accessibilityRole="button"
+              style={[styles.switchBtn, viewMode === 'CARTE' && styles.switchBtnActive]}>
+              <Text style={[styles.switchText, viewMode === 'CARTE' && styles.switchTextActive]}>
+                Carte
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setViewMode('LISTE')}
+              accessibilityRole="button"
+              style={[styles.switchBtn, viewMode === 'LISTE' && styles.switchBtnActive]}>
+              <Text style={[styles.switchText, viewMode === 'LISTE' && styles.switchTextActive]}>
+                Liste ({results.length})
+              </Text>
+            </Pressable>
+          </View>
         </View>
-      </View>
+      </HeroHeader>
 
       {!gpsActif ? (
         <View style={styles.noGpsBanner}>
+          <IconMapPin size={16} color={COLORS.warningTexte} />
           <Text style={styles.noGpsText}>
-            GPS désactivé — tri par disponibilité et fraîcheur des stocks.
+            GPS désactivé — tri par disponibilité et fraîcheur.
           </Text>
-          <TouchableOpacity onPress={requestGpsPosition} style={styles.noGpsRetryBtn}>
+          <Pressable
+            onPress={requestGpsPosition}
+            accessibilityRole="button"
+            style={styles.noGpsRetryBtn}>
             <Text style={styles.noGpsRetryText}>Activer</Text>
-          </TouchableOpacity>
+          </Pressable>
         </View>
       ) : null}
 
       {loading ? (
-        <View style={styles.emptyState}>
-          <ActivityIndicator size="large" color={DWAYA_COLORS.teal} />
-          <Text style={styles.emptySubtitle}>Recherche des pharmacies en cours...</Text>
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={COLORS.turquoise} />
+          <Text style={styles.loadingText}>Recherche des pharmacies proches…</Text>
         </View>
       ) : errorMsg ? (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyTitle}>Connexion indisponible</Text>
-          <Text style={styles.emptySubtitle}>{errorMsg}</Text>
-        </View>
-      ) : query.trim().length < 2 ? (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyTitle}>Saisissez au moins 2 caractères</Text>
-          <Text style={styles.emptySubtitle}>
-            Exemple : Doliprane, Augmentin... Les stocks de plus de 4 h passent automatiquement en statut « À confirmer ».
-          </Text>
-        </View>
+        <EmptyState
+          icon={<IconMapPin size={26} color={COLORS.rupture} />}
+          title="Connexion indisponible"
+          subtitle={errorMsg}
+          actionLabel="Réessayer"
+          onAction={fetchResults}
+        />
+      ) : debouncedQuery.length < 2 ? (
+        <EmptyState
+          icon={<IconSearch size={26} color={COLORS.turquoise} />}
+          title="Saisissez au moins 2 caractères"
+          subtitle="Exemple : Doliprane, Metformine… Les stocks non vérifiés depuis plus de 4 h passent en « À confirmer »."
+        />
       ) : results.length === 0 ? (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyTitle}>Aucune pharmacie trouvée</Text>
-          <Text style={styles.emptySubtitle}>
-            Essayez un autre médicament ou élargissez vos filtres de fraîcheur.
-          </Text>
-        </View>
+        <EmptyState
+          icon={<IconMapPin size={26} color={COLORS.turquoise} />}
+          title="Aucune pharmacie trouvée"
+          subtitle="Essayez un autre médicament ou élargissez vos filtres de fraîcheur."
+        />
       ) : viewMode === 'CARTE' ? (
         <View style={styles.mapWrapper}>
           <PharmacyMap
@@ -325,73 +426,40 @@ export const SearchScreen: React.FC = () => {
           data={results}
           keyExtractor={item => item.id}
           contentContainerStyle={styles.listContent}
-          renderItem={({ item }) => renderPharmacyCard(item, false)}
+          renderItem={({item}) => renderPharmacyCard(item, false)}
         />
       )}
-    </SafeAreaView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: DWAYA_COLORS.navy,
-  },
-  header: {
-    backgroundColor: DWAYA_COLORS.navy,
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) + 10 : 10,
-    paddingBottom: 12,
-  },
-  headerTopRow: {
-    flexDirection: 'row',
+  root: {flex: 1, backgroundColor: COLORS.fond},
+  logoutIconBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  headerTitle: {
-    color: DWAYA_COLORS.white,
-    fontSize: 18,
-    fontWeight: '700',
-    flex: 1,
-  },
-  viewSwitch: {
-    flexDirection: 'row',
-    backgroundColor: '#102238',
-    borderRadius: 10,
-    padding: 3,
-  },
-  switchBtn: {
-    minHeight: 40,
-    paddingHorizontal: 12,
-    borderRadius: 8,
     justifyContent: 'center',
-    alignItems: 'center',
-  },
-  switchBtnActive: {
-    backgroundColor: DWAYA_COLORS.teal,
-  },
-  switchText: {
-    color: '#CBD5E1',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  switchTextActive: {
-    color: DWAYA_COLORS.white,
-    fontWeight: '700',
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: DWAYA_COLORS.white,
-    borderRadius: 12,
-    minHeight: 48,
+    backgroundColor: COLORS.blanc,
+    borderRadius: 14,
+    minHeight: 50,
     paddingLeft: 14,
+    gap: 8,
+    ...SHADOWS.card,
   },
   searchInput: {
     flex: 1,
-    fontSize: 16,
-    color: DWAYA_COLORS.textPrimary,
+    fontFamily: FONTS.texte,
+    fontSize: 15,
+    color: COLORS.texte,
     paddingVertical: 10,
   },
   clearBtn: {
@@ -400,83 +468,103 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  clearBtnText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: DWAYA_COLORS.textMuted,
+  suggestionsRow: {
+    gap: 6,
+    paddingTop: 10,
+    paddingBottom: 2,
   },
-  filterRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 10,
-  },
-  filterChip: {
-    minHeight: 40,
-    paddingHorizontal: 12,
-    borderRadius: 20,
+  sugChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: SIZES.rayonPill,
+    backgroundColor: 'rgba(255,255,255,0.1)',
     borderWidth: 1,
-    borderColor: '#334E68',
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  sugChipActive: {
+    backgroundColor: 'rgba(67,198,172,0.22)',
+    borderColor: COLORS.menthe,
+  },
+  sugText: {fontFamily: FONTS.texteMedium, fontSize: 12, color: COLORS.texteMutedDark},
+  sugTextActive: {fontFamily: FONTS.texteBold, color: COLORS.menthe},
+  controlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    gap: 8,
+  },
+  filterRow: {gap: 6, alignItems: 'center'},
+  filterChip: {
+    minHeight: 38,
+    paddingHorizontal: 12,
+    borderRadius: SIZES.rayonPill,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.24)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   filterChipActive: {
-    backgroundColor: DWAYA_COLORS.mint,
-    borderColor: DWAYA_COLORS.mint,
+    backgroundColor: COLORS.menthe,
+    borderColor: COLORS.menthe,
   },
-  filterText: {
-    color: '#E2E8F0',
-    fontSize: 13,
-    fontWeight: '600',
+  filterText: {fontFamily: FONTS.texteMedium, color: COLORS.texteMutedDark, fontSize: 12},
+  filterTextActive: {fontFamily: FONTS.texteBold, color: COLORS.bleuNuit},
+  viewSwitch: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.bleuNuitFonce,
+    borderRadius: 12,
+    padding: 3,
   },
-  filterTextActive: {
-    color: DWAYA_COLORS.navy,
-    fontWeight: '700',
+  switchBtn: {
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderRadius: 9,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
+  switchBtnActive: {backgroundColor: COLORS.turquoise},
+  switchText: {fontFamily: FONTS.texteMedium, color: COLORS.texteMutedDark, fontSize: 12},
+  switchTextActive: {fontFamily: FONTS.texteBold, color: COLORS.blanc},
   noGpsBanner: {
-    backgroundColor: '#FEF3C7',
-    paddingHorizontal: 16,
+    backgroundColor: COLORS.aConfirmerFond,
+    marginHorizontal: 14,
+    marginTop: 10,
+    paddingHorizontal: 12,
     paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.aConfirmer,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    borderBottomWidth: 1,
-    borderBottomColor: '#FDE68A',
+    gap: 8,
   },
   noGpsText: {
     flex: 1,
+    fontFamily: FONTS.texteMedium,
     fontSize: 13,
-    color: '#92400E',
-    fontWeight: '600',
-    marginRight: 8,
+    color: COLORS.warningTexte,
   },
   noGpsRetryBtn: {
     minHeight: 36,
     paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: '#92400E',
+    borderRadius: 9,
+    backgroundColor: COLORS.bleuNuit,
     justifyContent: 'center',
   },
-  noGpsRetryText: {
-    color: DWAYA_COLORS.white,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  mapWrapper: {
-    flex: 1,
-    backgroundColor: DWAYA_COLORS.background,
-  },
-  listContent: {
-    padding: 16,
-    backgroundColor: DWAYA_COLORS.background,
-    flexGrow: 1,
-  },
+  noGpsRetryText: {fontFamily: FONTS.texteBold, color: COLORS.blanc, fontSize: 13},
+  center: {flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10},
+  loadingText: {fontFamily: FONTS.texte, fontSize: SIZES.petit, color: COLORS.texteSecondaire},
+  mapWrapper: {flex: 1, marginTop: 8},
+  listContent: {padding: 16, paddingBottom: 24},
   card: {
-    backgroundColor: DWAYA_COLORS.white,
-    borderRadius: 16,
-    padding: 16,
+    backgroundColor: COLORS.blanc,
+    borderRadius: SIZES.rayonLg,
+    padding: 15,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: DWAYA_COLORS.border,
+    borderColor: COLORS.bordureClaire,
+    ...SHADOWS.card,
   },
   bottomOverlayCard: {
     position: 'absolute',
@@ -484,11 +572,7 @@ const styles = StyleSheet.create({
     right: 12,
     bottom: 12,
     marginBottom: 0,
-    elevation: 8,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
+    ...SHADOWS.cardStrong,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -496,87 +580,64 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 8,
   },
-  cardTitleBlock: {
-    flex: 1,
-  },
-  pharmacyName: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: DWAYA_COLORS.navy,
-  },
+  cardTitleBlock: {flex: 1},
+  pharmacyName: {fontFamily: FONTS.sousTitre, fontSize: 17, color: COLORS.texte},
   medicineSubtitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: DWAYA_COLORS.teal,
+    fontFamily: FONTS.texteMedium,
+    fontSize: 13,
+    color: COLORS.turquoiseTexte,
     marginTop: 2,
   },
-  statusBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  statusBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
   addressText: {
-    fontSize: 14,
-    color: DWAYA_COLORS.textMuted,
+    fontFamily: FONTS.texte,
+    fontSize: 13,
+    color: COLORS.texteSecondaire,
     marginTop: 6,
   },
   hoursText: {
-    fontSize: 13,
-    color: DWAYA_COLORS.textMuted,
+    fontFamily: FONTS.texte,
+    fontSize: 12,
+    color: COLORS.texteSecondaire,
     marginTop: 2,
   },
   metaRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 8,
+    marginTop: 10,
     marginBottom: 12,
+    gap: 8,
+  },
+  freshnessPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 1,
   },
   freshnessText: {
-    fontSize: 13,
-    color: DWAYA_COLORS.textMuted,
-    fontWeight: '500',
+    fontFamily: FONTS.texteMedium,
+    fontSize: 12,
+    color: COLORS.turquoiseTexte,
   },
-  distanceText: {
-    fontSize: 13,
-    color: DWAYA_COLORS.navy,
-    fontWeight: '700',
+  freshnessTextWarn: {color: COLORS.warningTexte},
+  distancePill: {
+    backgroundColor: COLORS.turquoiseClair,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: SIZES.rayonPill,
   },
+  distanceText: {fontFamily: FONTS.texteBold, fontSize: 12, color: COLORS.turquoiseTexte},
+  noDistanceText: {fontFamily: FONTS.texte, fontSize: 12, color: COLORS.texteSecondaire},
   ctaButton: {
-    minHeight: 48,
-    borderRadius: 12,
-    backgroundColor: DWAYA_COLORS.teal,
+    minHeight: SIZES.boutonMin,
+    borderRadius: 13,
+    backgroundColor: COLORS.turquoise,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
+    ...SHADOWS.button,
   },
-  ctaButtonText: {
-    color: DWAYA_COLORS.white,
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  emptyState: {
-    flex: 1,
-    backgroundColor: DWAYA_COLORS.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  emptyTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: DWAYA_COLORS.navy,
-    textAlign: 'center',
-  },
-  emptySubtitle: {
-    fontSize: 14,
-    color: DWAYA_COLORS.textMuted,
-    textAlign: 'center',
-    marginTop: 8,
-    lineHeight: 20,
-  },
+  ctaPressed: {opacity: 0.88, transform: [{scale: 0.99}]},
+  ctaButtonText: {fontFamily: FONTS.sousTitre, color: COLORS.blanc, fontSize: SIZES.base},
 });
