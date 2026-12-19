@@ -3,19 +3,11 @@
 // ============================================================
 import api from './api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {getMessaging, getToken, deleteToken} from '@react-native-firebase/messaging';
+import {getMessaging, deleteToken} from '@react-native-firebase/messaging';
 import {LoginPayload, RegisterPayload, Session, User} from '../types';
 import {STORAGE_KEYS, USE_MOCK_AUTH} from '../constants';
 import {mockLogin, mockRegister} from './mockAuth';
 import {setDwayaAuthToken} from './dwayaApi';
-
-export const getFcmTokenSafe = async (): Promise<string | null> => {
-  try {
-    return await getToken(getMessaging());
-  } catch {
-    return null;
-  }
-};
 
 const mapBackendUser = (raw: any): User => {
   const fullName = String(raw?.nom ?? '').trim();
@@ -39,43 +31,34 @@ const mapBackendUser = (raw: any): User => {
   };
 };
 
-const persist = async (session: Session, fcmToken: string | null) => {
+const persist = async (session: Session) => {
   setDwayaAuthToken(session.token);
   await AsyncStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, session.token);
   await AsyncStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(session.user));
-  if (fcmToken) {
-    await AsyncStorage.setItem(STORAGE_KEYS.FCM_TOKEN, fcmToken);
-  }
 };
 
 export const authService = {
   async login(payload: LoginPayload): Promise<Session> {
-    const fcmToken = await getFcmTokenSafe();
     let session: Session;
 
     if (USE_MOCK_AUTH) {
       session = await mockLogin(payload);
     } else {
-      const body: Record<string, string> = {
+      const res = await api.post<{token: string; user: any}>('/auth/login', {
         email: payload.email.trim(),
         password: payload.password,
-      };
-      if (fcmToken) {
-        body.fcm_token = fcmToken;
-      }
-      const res = await api.post<{token: string; user: any}>('/auth/login', body);
+      });
       session = {
         token: res.data.token,
         user: mapBackendUser(res.data.user),
       };
     }
 
-    await persist(session, fcmToken);
+    await persist(session);
     return session;
   },
 
   async register(payload: RegisterPayload): Promise<Session> {
-    const fcmToken = await getFcmTokenSafe();
     let session: Session;
 
     if (USE_MOCK_AUTH) {
@@ -100,26 +83,30 @@ export const authService = {
       };
     }
 
-    await persist(session, fcmToken);
+    await persist(session);
     return session;
   },
 
   async logout(): Promise<void> {
-    try {
-      if (!USE_MOCK_AUTH) {
+    if (!USE_MOCK_AUTH) {
+      try {
+        // POST /api/auth/logout met aussi utilisateurs.fcm_token a NULL cote serveur.
         await api.post('/auth/logout');
+      } catch {
+        // Deconnexion locale meme si le serveur est indisponible.
       }
+    }
+    try {
       await deleteToken(getMessaging());
     } catch {
-      // Déconnexion locale même si le serveur ou Firebase est indisponible
-    } finally {
-      setDwayaAuthToken(null);
-      await AsyncStorage.removeMany([
-        STORAGE_KEYS.AUTH_TOKEN,
-        STORAGE_KEYS.USER,
-        STORAGE_KEYS.FCM_TOKEN,
-      ]);
+      // Firebase indisponible : on poursuit le nettoyage local.
     }
+    setDwayaAuthToken(null);
+    await AsyncStorage.removeMany([
+      STORAGE_KEYS.AUTH_TOKEN,
+      STORAGE_KEYS.USER,
+      STORAGE_KEYS.FCM_TOKEN,
+    ]);
   },
 
   async loadFromStorage(): Promise<Session | null> {

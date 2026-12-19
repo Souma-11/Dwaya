@@ -1,3 +1,4 @@
+
 # Dependencies
 node_modules/
 
@@ -37,21 +38,19 @@ Desktop.ini
 *.swp
 *.swo
 
-
-
-
 # Android Release Signing Secrets
 *.keystore
 *.jks
 keystore.properties
 *.bak
-
-
-# Additional signing secrets
 *.p12
 
+# Firebase / Google service accounts (credentials)
+*service-account*.json
+*firebase-adminsdk*.json
+/secrets/
+
 # React Native / Android / Metro caches
-build/
 .gradle/
 .cxx/
 local.properties

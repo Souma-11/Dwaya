@@ -2,6 +2,7 @@ import { getToken } from '@react-native-firebase/messaging';
 import { creerCanalRappels } from './channel';
 import { enregistrerHandlersNotification } from './handlers';
 import { messaging } from './messaging';
+import { obtenirPermissionNotifications } from './permissions';
 import { creerControleurToken, type ControleurTokenFcm } from './token';
 import type { FcmConfig, HandlersNotification } from './types';
 
@@ -9,25 +10,74 @@ export interface OptionsFcm extends FcmConfig {
   handlers?: HandlersNotification;
 }
 
-/** Lecture directe du token (utile pour l'ecran de test). */
-export function lireToken(): Promise<string> {
-  return getToken(messaging);
+/** Lecture directe du token apres verification de la permission. */
+export async function lireToken(): Promise<string | null> {
+  const accorde = await obtenirPermissionNotifications();
+  if (!accorde) return null;
+  try {
+    return await getToken(messaging);
+  } catch {
+    return null;
+  }
 }
 
-/** A appeler apres la connexion (userId connu). */
+/** A appeler apres la connexion (userId + JWT de la session). */
 export async function initialiserFcm(options: OptionsFcm): Promise<ControleurTokenFcm> {
-  await creerCanalRappels();
+  let controleur: ControleurTokenFcm | null = null;
+  let desabonnerHandlers: (() => void) | null = null;
 
-  const controleur = creerControleurToken(options);
-  await controleur.demarrer();
+  try {
+    try {
+      await creerCanalRappels();
+    } catch {
+      console.warn('[FCM] Creation du canal Android impossible.');
+    }
 
-  if (options.handlers) enregistrerHandlersNotification(options.handlers);
+    controleur = creerControleurToken(options);
 
-  return controleur;
+    if (options.handlers) {
+      desabonnerHandlers = enregistrerHandlersNotification(options.handlers);
+    }
+
+    await controleur.demarrer();
+
+    const arreterBase = controleur.arreter.bind(controleur);
+    let arrete = false;
+
+    return {
+      ...controleur,
+      arreter: () => {
+        if (arrete) return;
+        arrete = true;
+        try {
+          arreterBase();
+        } finally {
+          if (desabonnerHandlers) {
+            try {
+              desabonnerHandlers();
+            } catch {
+              // Deja desabonne.
+            }
+            desabonnerHandlers = null;
+          }
+        }
+      },
+    };
+  } catch (erreur) {
+    if (controleur) controleur.arreter();
+    if (desabonnerHandlers) {
+      try {
+        desabonnerHandlers();
+      } catch {
+        // Deja desabonne.
+      }
+      desabonnerHandlers = null;
+    }
+    throw erreur;
+  }
 }
 
 export { CANAL_RAPPELS } from './channel';
-export { demanderPushTest } from './api';
 export { messaging } from './messaging';
 export type { FcmConfig, FcmMessage, HandlersNotification } from './types';
 export type { ControleurTokenFcm } from './token';

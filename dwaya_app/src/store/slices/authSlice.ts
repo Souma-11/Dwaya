@@ -1,11 +1,9 @@
-// ============================================================
-// DWAYA – Redux Slice Auth
-// ============================================================
-import {createSlice, createAsyncThunk, PayloadAction} from '@reduxjs/toolkit';
-import {authService} from '../../services/authService';
-import {loadApiBaseUrlOverride} from '../../services/api';
-import {arreterSessionFcm} from '../../fcm/session';
-import {AuthState, LoginPayload, RegisterPayload, Session} from '../../types';
+
+import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+import { authService } from '../../services/authService';
+import { loadApiBaseUrlOverride } from '../../services/api';
+import { arreterSessionFcm, demarrerSessionFcm } from '../../fcm/session';
+import { AuthState, LoginPayload, RegisterPayload, Session } from '../../types';
 
 const initialState: AuthState = {
   user: null,
@@ -17,39 +15,76 @@ const initialState: AuthState = {
 };
 
 const messageFrom = (err: any, fallback: string): string =>
-  err?.response?.data?.error ?? err?.response?.data?.message ?? (err instanceof Error && err.message ? err.message : fallback);
+  err?.response?.data?.error ??
+  err?.response?.data?.message ??
+  (err instanceof Error && err.message ? err.message : fallback);
 
-export const login = createAsyncThunk<Session, LoginPayload, {rejectValue: string}>(
+const demarrerFcmPourSession = async (
+  session: Session | null | undefined,
+): Promise<void> => {
+  const userId = session?.user?.id;
+  const jwtToken = session?.token;
+
+  if (!userId || !jwtToken) return;
+
+  try {
+    await demarrerSessionFcm(userId, jwtToken);
+  } catch {
+    // Une erreur FCM ne doit pas bloquer l'authentification.
+  }
+};
+
+export const login = createAsyncThunk<Session, LoginPayload, { rejectValue: string }>(
   'auth/login',
-  async (payload, {rejectWithValue}) => {
+  async (payload, { rejectWithValue }) => {
     try {
-      return await authService.login(payload);
+      const session = await authService.login(payload);
+      await demarrerFcmPourSession(session);
+      return session;
     } catch (err) {
-      return rejectWithValue(messageFrom(err, 'Connexion impossible. Vérifiez votre réseau.'));
+      return rejectWithValue(
+        messageFrom(err, 'Connexion impossible. Verifiez votre reseau.'),
+      );
     }
   },
 );
 
-export const register = createAsyncThunk<Session, RegisterPayload, {rejectValue: string}>(
+export const register = createAsyncThunk<Session, RegisterPayload, { rejectValue: string }>(
   'auth/register',
-  async (payload, {rejectWithValue}) => {
+  async (payload, { rejectWithValue }) => {
     try {
-      return await authService.register(payload);
+      const session = await authService.register(payload);
+      await demarrerFcmPourSession(session);
+      return session;
     } catch (err) {
-      return rejectWithValue(messageFrom(err, 'Inscription impossible. Vérifiez votre réseau.'));
+      return rejectWithValue(
+        messageFrom(err, 'Inscription impossible. Verifiez votre reseau.'),
+      );
     }
   },
 );
 
 export const logout = createAsyncThunk('auth/logout', async () => {
-  await arreterSessionFcm();
-  await authService.logout();
+  try {
+    await arreterSessionFcm();
+  } finally {
+    await authService.logout();
+  }
 });
 
-export const loadAuthFromStorage = createAsyncThunk('auth/loadFromStorage', async () => {
-  await loadApiBaseUrlOverride();
-  return authService.loadFromStorage();
-});
+export const loadAuthFromStorage = createAsyncThunk(
+  'auth/loadFromStorage',
+  async () => {
+    await loadApiBaseUrlOverride();
+    const session = await authService.loadFromStorage();
+
+    if (session) {
+      await demarrerFcmPourSession(session);
+    }
+
+    return session;
+  },
+);
 
 const open = (state: AuthState, session: Session) => {
   state.isLoading = false;
@@ -65,9 +100,8 @@ const authSlice = createSlice({
     clearError(state) {
       state.error = null;
     },
-    /** Session invalidée par le serveur (401) */
     sessionExpired() {
-      return {...initialState, isBootstrapped: true};
+      return { ...initialState, isBootstrapped: true };
     },
   },
   extraReducers: builder => {
@@ -76,8 +110,10 @@ const authSlice = createSlice({
         state.isLoading = true;
         state.error = null;
       })
-      .addCase(login.fulfilled, (state, {payload}: PayloadAction<Session>) => open(state, payload))
-      .addCase(login.rejected, (state, {payload}) => {
+      .addCase(login.fulfilled, (state, { payload }: PayloadAction<Session>) =>
+        open(state, payload),
+      )
+      .addCase(login.rejected, (state, { payload }) => {
         state.isLoading = false;
         state.error = payload ?? 'Erreur de connexion';
       })
@@ -85,14 +121,16 @@ const authSlice = createSlice({
         state.isLoading = true;
         state.error = null;
       })
-      .addCase(register.fulfilled, (state, {payload}: PayloadAction<Session>) => open(state, payload))
-      .addCase(register.rejected, (state, {payload}) => {
+      .addCase(register.fulfilled, (state, { payload }: PayloadAction<Session>) =>
+        open(state, payload),
+      )
+      .addCase(register.rejected, (state, { payload }) => {
         state.isLoading = false;
         state.error = payload ?? "Erreur d'inscription";
       })
-      .addCase(logout.fulfilled, () => ({...initialState, isBootstrapped: true}))
-      .addCase(logout.rejected, () => ({...initialState, isBootstrapped: true}))
-      .addCase(loadAuthFromStorage.fulfilled, (state, {payload}) => {
+      .addCase(logout.fulfilled, () => ({ ...initialState, isBootstrapped: true }))
+      .addCase(logout.rejected, () => ({ ...initialState, isBootstrapped: true }))
+      .addCase(loadAuthFromStorage.fulfilled, (state, { payload }) => {
         state.isBootstrapped = true;
         if (payload) {
           open(state, payload);
@@ -104,5 +142,5 @@ const authSlice = createSlice({
   },
 });
 
-export const {clearError, sessionExpired} = authSlice.actions;
+export const { clearError, sessionExpired } = authSlice.actions;
 export default authSlice.reducer;

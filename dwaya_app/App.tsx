@@ -19,8 +19,8 @@ const AppContent: React.FC = () => {
 
   useEffect(() => {
     if (isAuthenticated && user?.id && token) {
-      demarrerSessionFcm(user.id, token).catch(err => {
-        console.warn('[FCM] Échec initialisation :', err);
+      demarrerSessionFcm(user.id, token).catch(() => {
+        console.warn('[FCM] Initialisation impossible pour cette session.');
       });
     }
   }, [isAuthenticated, user?.id, token]);
