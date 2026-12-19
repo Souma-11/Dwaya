@@ -63,7 +63,7 @@ const LEAFLET_HTML = `<!DOCTYPE html>
 <body>
   <div id="map"></div>
   <script>
-    const map = L.map('map', { zoomControl: false }).setView([35.8256, 10.6084], 13);
+    const map = L.map('map', { zoomControl: false }).setView([36.8625, 10.1956], 13);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap'
