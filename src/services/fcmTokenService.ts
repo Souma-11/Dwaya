@@ -16,6 +16,10 @@ export async function enregistrerFcmToken(
         [fcmToken, userId],
       );
       await client.query(
+        'UPDATE utilisateurs SET fcm_token = NULL WHERE fcm_token = $1 AND id <> $2',
+        [fcmToken, userId],
+      );
+      await client.query(
         `INSERT INTO fcm_tokens (id, user_id, fcm_token, plateforme, mis_a_jour_le)
          VALUES (gen_random_uuid(), $1, $2, $3, NOW())
          ON CONFLICT (fcm_token)

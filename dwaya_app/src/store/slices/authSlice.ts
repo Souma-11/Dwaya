@@ -3,6 +3,7 @@
 // ============================================================
 import {createSlice, createAsyncThunk, PayloadAction} from '@reduxjs/toolkit';
 import {authService} from '../../services/authService';
+import {loadApiBaseUrlOverride} from '../../services/api';
 import {arreterSessionFcm} from '../../fcm/session';
 import {AuthState, LoginPayload, RegisterPayload, Session} from '../../types';
 
@@ -45,9 +46,10 @@ export const logout = createAsyncThunk('auth/logout', async () => {
   await authService.logout();
 });
 
-export const loadAuthFromStorage = createAsyncThunk('auth/loadFromStorage', async () =>
-  authService.loadFromStorage(),
-);
+export const loadAuthFromStorage = createAsyncThunk('auth/loadFromStorage', async () => {
+  await loadApiBaseUrlOverride();
+  return authService.loadFromStorage();
+});
 
 const open = (state: AuthState, session: Session) => {
   state.isLoading = false;

@@ -13,28 +13,24 @@ export const STATUT_COLORS: Record<string, string> = Object.fromEntries(
 );
 
 /**
- * URL de l'API.
- * En développement, `adb reverse tcp:3000 tcp:3000` fait fonctionner
- * http://localhost:3000 sur l'émulateur ET sur un téléphone réel (USB).
- * En release, le cleartext HTTP est désactivé : utiliser l'URL HTTPS déployée par Dev 1.
+ * URL HTTPS déployée pour les builds release (le trafic HTTP clair est bloqué en release).
+ * À remplacer par votre domaine de production avant publication.
+ */
+export const PRODUCTION_API_URL = 'https://api.dwaya.tn/api';
+
+/**
+ * URL de l'API par défaut.
+ * En développement : `adb reverse tcp:3000 tcp:3000` fait fonctionner
+ * `http://localhost:3000/api` sur émulateur ET smartphone USB.
+ * Sur Wi-Fi, l'URL peut aussi être configurée en direct depuis l'écran de connexion (mode dev).
  */
 export const API_BASE_URL = __DEV__
   ? 'http://localhost:3000/api'
-  : 'https://api.dwaya.tn/api';
+  : PRODUCTION_API_URL;
 
-/**
- * Authentification simulée en local (3 comptes de démonstration) tant que
- * l'API F1 de Dev 1 (POST /auth/register, POST /auth/login) n'est pas déployée.
- * Passer à `false` dès que Dev 1 livre l'API.
- */
 export const USE_MOCK_AUTH = false;
-
-/**
- * Stock simulé en local (8 médicaments, pharmacie de Dr Sami) tant que l'API F6 de Dev 1
- * (GET /stock/:pharmId, PUT /stock/:pharmId/:medId) n'est pas déployée.
- * Passer à `false` en même temps que USE_MOCK_AUTH.
- */
 export const USE_MOCK_STOCK = false;
+export const USE_MOCK_PARTAGE = false;
 
 /** Seuil de fraîcheur appliqué côté serveur : au-delà, DISPONIBLE et RUPTURE deviennent A_CONFIRMER pour les patients. */
 export const STALE_AFTER_HOURS = 4;
@@ -45,6 +41,7 @@ export const STORAGE_KEYS = {
   AUTH_TOKEN: '@dwaya/auth_token',
   USER: '@dwaya/user',
   FCM_TOKEN: '@dwaya/fcm_token',
+  API_BASE_URL_OVERRIDE: '@dwaya/api_base_url',
 };
 
 /** Fuseau d'affichage de toutes les heures (stockage serveur en TIMESTAMPTZ). */

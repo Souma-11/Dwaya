@@ -182,9 +182,9 @@ test('SEC-05: une ordonnance appartenant à un autre compte est refusée', async
 test('F7: un aidant ne peut pas accepter une invitation qu’il a lui-même créée', async () => {
   const aidantId = randomUUID();
   queryHandler = async (sql) => {
-    if (String(sql).includes('SELECT statut, invite_par FROM liens_aidant')) {
+    if (String(sql).includes('SELECT statut, invite_par, patient_id FROM liens_aidant')) {
       return {
-        rows: [{ statut: 'EN_ATTENTE', invite_par: null }],
+        rows: [{ statut: 'EN_ATTENTE', invite_par: aidantId, patient_id: randomUUID() }],
         rowCount: 1,
       };
     }

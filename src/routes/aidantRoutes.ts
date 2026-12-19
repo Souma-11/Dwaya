@@ -6,17 +6,18 @@ import { authenticateJWT, requireRole } from '../middlewares/auth';
 import { envoyerNotificationPush } from '../services/fcmService';
 
 const router = Router();
+const uuidSchema = z.string().uuid();
 
 router.use(authenticateJWT, requireRole('AIDANT'));
 
 const createLienSchema = z.object({
-  patientEmail: z.string().email(),
+  patientEmail: z.string().trim().email(),
 });
 
 const rappelPushSchema = z.object({
-  medicamentNom: z.string().min(1).max(120),
-  dosage: z.string().max(80).optional(),
-  heurePrevue: z.string().optional(),
+  medicamentNom: z.string().trim().min(1).max(120),
+  dosage: z.string().trim().max(80).optional(),
+  heurePrevue: z.string().trim().max(40).optional(),
 });
 
 interface LienRow {
@@ -49,6 +50,20 @@ async function getLienPourAidant(aidantId: string): Promise<LienRow | null> {
   return result.rows[0] ?? null;
 }
 
+function formatLien(lien: LienRow) {
+  return {
+    id: lien.id,
+    statut: lien.statut,
+    invitePar: lien.invite_par,
+    cree_le: lien.cree_le,
+    patient: {
+      id: lien.patient_id,
+      nom: lien.patient_nom,
+      email: lien.patient_email,
+    },
+  };
+}
+
 // 1. Récupérer le lien actif ou en attente de l'aidant connecté
 router.get('/lien', async (req: Request, res: Response) => {
   const lien = await getLienPourAidant(req.user!.id);
@@ -57,25 +72,18 @@ router.get('/lien', async (req: Request, res: Response) => {
     return;
   }
 
-  res.status(200).json({
-    lien: {
-      id: lien.id,
-      statut: lien.statut,
-      cree_le: lien.cree_le,
-      patient: {
-        id: lien.patient_id,
-        nom: lien.patient_nom,
-        email: lien.patient_email,
-      },
-    },
-  });
+  res.status(200).json({ lien: formatLien(lien) });
 });
 
 // 2. Créer une demande de lien avec un patient via son adresse e-mail
+// (reste EN_ATTENTE jusqu'à acceptation par le PATIENT via POST /api/partage/:lienId/accepter)
 router.post('/lien', async (req: Request, res: Response) => {
   const parsed = createLienSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Adresse e-mail patient invalide' });
+    res.status(400).json({
+      error: 'Adresse e-mail patient invalide',
+      details: parsed.error.issues,
+    });
     return;
   }
 
@@ -91,7 +99,7 @@ router.post('/lien', async (req: Request, res: Response) => {
      FROM utilisateurs
      WHERE LOWER(email) = LOWER($1) AND role = 'PATIENT'
      LIMIT 1`,
-    [parsed.data.patientEmail.trim()],
+    [parsed.data.patientEmail],
   );
 
   const patient = patientRes.rows[0];
@@ -103,8 +111,8 @@ router.post('/lien', async (req: Request, res: Response) => {
   const lienId = randomUUID();
   try {
     const inserted = await pool.query<{ cree_le: string }>(
-      `INSERT INTO liens_aidant (id, patient_id, aidant_id, statut)
-       VALUES ($1, $2, $3, 'EN_ATTENTE')
+      `INSERT INTO liens_aidant (id, patient_id, aidant_id, statut, invite_par)
+       VALUES ($1, $2, $3, 'EN_ATTENTE', $3)
        RETURNING cree_le`,
       [lienId, patient.id, aidantId],
     );
@@ -113,6 +121,7 @@ router.post('/lien', async (req: Request, res: Response) => {
       lien: {
         id: lienId,
         statut: 'EN_ATTENTE',
+        invitePar: aidantId,
         cree_le: inserted.rows[0].cree_le,
         patient,
       },
@@ -131,15 +140,21 @@ router.post('/lien', async (req: Request, res: Response) => {
   }
 });
 
-// 3. Accepter un lien aidant en attente
+// 3. Accepter uniquement une invitation envoyée par le patient (invite_par === patient_id)
 router.post('/lien/:lienId/accepter', async (req: Request, res: Response) => {
-  const lienId = String(req.params.lienId ?? '');
+  const idParsed = uuidSchema.safeParse(req.params.lienId);
+  if (!idParsed.success) {
+    res.status(400).json({ error: 'Identifiant de lien invalide', details: idParsed.error.issues });
+    return;
+  }
+
   const courant = await pool.query<{
     statut: 'EN_ATTENTE' | 'ACCEPTE';
     invite_par: string | null;
+    patient_id: string;
   }>(
-    'SELECT statut, invite_par FROM liens_aidant WHERE id = $1 AND aidant_id = $2',
-    [lienId, req.user!.id],
+    'SELECT statut, invite_par, patient_id FROM liens_aidant WHERE id = $1 AND aidant_id = $2',
+    [idParsed.data, req.user!.id],
   );
   const lienCourant = courant.rows[0];
 
@@ -148,7 +163,11 @@ router.post('/lien/:lienId/accepter', async (req: Request, res: Response) => {
     return;
   }
 
-  if (lienCourant.statut !== 'ACCEPTE' && lienCourant.invite_par !== req.user!.id) {
+  // Seule une invitation initiée par le PATIENT (invite_par === patient_id) peut être acceptée par l'aidant.
+  if (
+    lienCourant.statut !== 'ACCEPTE' &&
+    (!lienCourant.invite_par || lienCourant.invite_par !== lienCourant.patient_id)
+  ) {
     res.status(403).json({
       error: 'Seule une invitation envoyée par le patient peut être acceptée ici',
     });
@@ -159,35 +178,29 @@ router.post('/lien/:lienId/accepter', async (req: Request, res: Response) => {
     await pool.query(
       `UPDATE liens_aidant
        SET statut = 'ACCEPTE'
-       WHERE id = $1 AND aidant_id = $2 AND invite_par = $2`,
-      [lienId, req.user!.id],
+       WHERE id = $1 AND aidant_id = $2 AND invite_par = patient_id`,
+      [idParsed.data, req.user!.id],
     );
   }
 
   const lien = await getLienPourAidant(req.user!.id);
   res.status(200).json({
     message: 'Lien aidant accepté',
-    lien: lien
-      ? {
-          id: lien.id,
-          statut: lien.statut,
-          cree_le: lien.cree_le,
-          patient: {
-            id: lien.patient_id,
-            nom: lien.patient_nom,
-            email: lien.patient_email,
-          },
-        }
-      : null,
+    lien: lien ? formatLien(lien) : null,
   });
 });
 
-// 4. Refuser ou dissocier un lien aidant
+// 4. Refuser ou dissocier un lien aidant (suppression immédiate)
 router.delete('/lien/:lienId', async (req: Request, res: Response) => {
-  const lienId = String(req.params.lienId ?? '');
+  const idParsed = uuidSchema.safeParse(req.params.lienId);
+  if (!idParsed.success) {
+    res.status(400).json({ error: 'Identifiant de lien invalide', details: idParsed.error.issues });
+    return;
+  }
+
   const deleted = await pool.query(
     'DELETE FROM liens_aidant WHERE id = $1 AND aidant_id = $2',
-    [lienId, req.user!.id],
+    [idParsed.data, req.user!.id],
   );
 
   if (deleted.rowCount === 0) {
@@ -198,7 +211,7 @@ router.delete('/lien/:lienId', async (req: Request, res: Response) => {
   res.status(200).json({ message: 'Lien aidant supprimé' });
 });
 
-// 5. Consulter le planning des prises et les ordonnances du patient en lecture seule
+// 5. Consulter le planning des prises du patient en lecture seule stricte (sans ordonnances privées)
 router.get('/planning', async (req: Request, res: Response) => {
   const lien = await getLienPourAidant(req.user!.id);
   if (!lien) {
@@ -226,19 +239,6 @@ router.get('/planning', async (req: Request, res: Response) => {
     [lien.patient_id],
   );
 
-  const ordonnancesRes = await pool.query(
-    `SELECT id,
-            medecin,
-            date_ordonnance,
-            note,
-            cree_le
-     FROM ordonnances
-     WHERE patient_id = $1
-     ORDER BY date_ordonnance DESC, cree_le DESC
-     LIMIT 30`,
-    [lien.patient_id],
-  );
-
   res.status(200).json({
     patient: {
       id: lien.patient_id,
@@ -246,15 +246,15 @@ router.get('/planning', async (req: Request, res: Response) => {
       email: lien.patient_email,
     },
     prises: prisesRes.rows,
-    ordonnances: ordonnancesRes.rows,
+    ordonnances: [],
   });
 });
 
-// 6. Envoyer une notification push FCM de rappel au patient lié
+// 6. Envoyer une notification push FCM de rappel doux au patient lié (ne modifie aucune prise)
 router.post('/rappel', async (req: Request, res: Response) => {
   const parsed = rappelPushSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Données de rappel invalides' });
+    res.status(400).json({ error: 'Données de rappel invalides', details: parsed.error.issues });
     return;
   }
 
@@ -298,11 +298,13 @@ router.post('/rappel', async (req: Request, res: Response) => {
   }
 
   res.status(200).json({
-    envoyes: resultat.envoyes,
+    envoyes: resultat.mode === 'fcm_v1' ? resultat.envoyes : 0,
     mode: resultat.mode,
     message:
       resultat.envoyes > 0
-        ? `Rappel envoyé à ${lien.patient_nom}`
+        ? resultat.mode === 'simulation'
+          ? `Rappel simulé pour ${lien.patient_nom} (mode dev sans clé Firebase)`
+          : `Rappel envoyé à ${lien.patient_nom}`
         : `${lien.patient_nom} n'a pas encore d'appareil actif pour les notifications`,
   });
 });

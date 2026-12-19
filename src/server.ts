@@ -8,6 +8,9 @@ const port = Number(process.env.PORT ?? 3000);
 
 async function startServer(): Promise<void> {
   getJwtSecret();
+  if (process.env.NODE_ENV === 'production' && !process.env.CRON_SECRET) {
+    throw new Error('CRON_SECRET must be set when NODE_ENV=production.');
+  }
   await pool.query('SELECT 1');
   const server = app.listen(port, () => {
     console.log(`Dwaya API listening on port ${port}`);

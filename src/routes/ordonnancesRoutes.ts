@@ -1,13 +1,30 @@
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
+import { z } from 'zod';
 import { pool } from '../config/db';
 import { authenticateJWT, requireRole } from '../middlewares/auth';
 
 const router = Router();
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const ALLOWED_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const DATE_ORDONNANCE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const uuidSchema = z.string().uuid();
+
+const dateIsoSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format de date AAAA-MM-JJ attendu.')
+  .refine((val) => {
+    const [y, m, d] = val.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+  }, 'Date d’ordonnance invalide.');
+
+const createOrdonnanceMetaSchema = z.object({
+  titre: z.string().trim().min(2, 'Titre d’ordonnance invalide (minimum 2 caractères).').max(150),
+  medecin: z.string().trim().max(150).nullable().optional(),
+  dateOrdonnance: dateIsoSchema.optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -34,11 +51,17 @@ function hasValidImageSignature(buffer: Buffer, mimeType: string): boolean {
   return false;
 }
 
-let columnChecked = false;
-async function ensureTitreColumn(): Promise<void> {
-  if (columnChecked) return;
-  await pool.query('ALTER TABLE ordonnances ADD COLUMN IF NOT EXISTS titre TEXT');
-  columnChecked = true;
+function getTodayTunisDate(): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Tunis',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const y = parts.find((p) => p.type === 'year')?.value ?? '2026';
+  const m = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const d = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${y}-${m}-${d}`;
 }
 
 function formatOrdonnanceMeta(row: {
@@ -74,14 +97,19 @@ router.use(authenticateJWT);
 // Route dédiée authentifiée vérifiant strictement la propriété (SEC-05 -> 403 si autre utilisateur)
 router.get('/:id/photo', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const idParsed = uuidSchema.safeParse(req.params.id);
+    if (!idParsed.success) {
+      res.status(400).json({ error: 'Identifiant d’ordonnance invalide.', details: idParsed.error.issues });
+      return;
+    }
+
     const result = await pool.query<{
       patient_id: string;
       mime_type: string;
       photo_data: Buffer;
     }>(
       'SELECT patient_id, mime_type, photo_data FROM ordonnances WHERE id = $1',
-      [id],
+      [idParsed.data],
     );
 
     const row = result.rows[0];
@@ -103,10 +131,9 @@ router.get('/:id/photo', async (req: Request, res: Response, next: NextFunction)
   }
 });
 
-// Liste des ordonnances SANS charger les données binaires BYTEA (Plan.pdf §4)
+// Liste des ordonnances SANS charger les données binaires BYTEA (dev1.md §4)
 router.get('/', requireRole('PATIENT'), async (req, res, next) => {
   try {
-    await ensureTitreColumn();
     const result = await pool.query(
       `SELECT id, titre, medecin, date_ordonnance, note, mime_type, taille_octets, cree_le
        FROM ordonnances
@@ -143,30 +170,34 @@ router.post(
   },
   async (req, res, next) => {
     try {
-      await ensureTitreColumn();
-      const titre = typeof req.body?.titre === 'string' ? req.body.titre.trim() : '';
-      const medecinRaw = typeof req.body?.medecin === 'string' ? req.body.medecin.trim() : '';
-      const dateOrdonnance =
-        typeof req.body?.dateOrdonnance === 'string'
-          ? req.body.dateOrdonnance.trim()
-          : new Date().toISOString().slice(0, 10);
-      const notes =
-        typeof req.body?.notes === 'string' && req.body.notes.trim().length > 0
-          ? req.body.notes.trim()
-          : null;
+      const metaParsed = createOrdonnanceMetaSchema.safeParse({
+        titre: req.body?.titre,
+        medecin:
+          typeof req.body?.medecin === 'string' && req.body.medecin.trim().length > 0
+            ? req.body.medecin
+            : null,
+        dateOrdonnance:
+          typeof req.body?.dateOrdonnance === 'string' && req.body.dateOrdonnance.trim().length > 0
+            ? req.body.dateOrdonnance.trim()
+            : undefined,
+        notes:
+          typeof req.body?.notes === 'string' && req.body.notes.trim().length > 0
+            ? req.body.notes
+            : null,
+      });
 
-      if (titre.length < 2) {
-        res.status(400).json({ error: 'Titre d’ordonnance invalide (minimum 2 caractères).' });
+      if (!metaParsed.success) {
+        res.status(400).json({
+          error: metaParsed.error.issues[0]?.message ?? 'Données d’ordonnance invalides.',
+          details: metaParsed.error.issues,
+        });
         return;
       }
 
-      if (
-        !DATE_ORDONNANCE_REGEX.test(dateOrdonnance) ||
-        Number.isNaN(Date.parse(`${dateOrdonnance}T00:00:00Z`))
-      ) {
-        res.status(400).json({ error: 'Date d’ordonnance invalide (AAAA-MM-JJ attendu).' });
-        return;
-      }
+      const titre = metaParsed.data.titre;
+      const medecinDb = metaParsed.data.medecin || 'Médecin non précisé';
+      const dateOrdonnance = metaParsed.data.dateOrdonnance ?? getTodayTunisDate();
+      const notes = metaParsed.data.notes ?? null;
 
       let mimeType = '';
       let fileBuffer: Buffer | null = null;
@@ -174,7 +205,10 @@ router.post(
       if (req.file) {
         mimeType = req.file.mimetype.toLowerCase();
         fileBuffer = req.file.buffer;
-      } else if (typeof req.body?.fileBase64 === 'string' && typeof req.body?.mimeType === 'string') {
+      } else if (
+        typeof req.body?.fileBase64 === 'string' &&
+        typeof req.body?.mimeType === 'string'
+      ) {
         mimeType = req.body.mimeType.trim().toLowerCase();
         const cleanedBase64 = req.body.fileBase64.replace(/^data:[^;]+;base64,/, '');
         fileBuffer = Buffer.from(cleanedBase64, 'base64');
@@ -196,7 +230,6 @@ router.post(
       }
 
       const id = randomUUID();
-      const medecinDb = medecinRaw.length > 0 ? medecinRaw : 'Médecin non précisé';
 
       const inserted = await pool.query(
         `INSERT INTO ordonnances
@@ -225,10 +258,15 @@ router.post(
 
 router.delete('/:id', requireRole('PATIENT'), async (req, res, next) => {
   try {
-    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const idParsed = uuidSchema.safeParse(req.params.id);
+    if (!idParsed.success) {
+      res.status(400).json({ error: 'Identifiant d’ordonnance invalide.', details: idParsed.error.issues });
+      return;
+    }
+
     const deleted = await pool.query(
       'DELETE FROM ordonnances WHERE id = $1 AND patient_id = $2 RETURNING id',
-      [id, req.user!.id],
+      [idParsed.data, req.user!.id],
     );
     if (deleted.rowCount === 0) {
       res.status(404).json({ error: 'Ordonnance introuvable.' });

@@ -1,5 +1,5 @@
 import {Alert} from 'react-native';
-import {API_BASE_URL} from '../constants';
+import {getActiveApiBaseUrl} from '../services/api';
 import {initialiserFcm, type ControleurTokenFcm} from './index';
 
 let controleurActif: ControleurTokenFcm | null = null;
@@ -16,7 +16,7 @@ export async function demarrerSessionFcm(userId: string, jwtToken: string): Prom
 
   console.log('[FCM] Démarrage session pour', userId);
   utilisateurActifId = userId;
-  const baseHost = API_BASE_URL.replace(/\/api\/?$/, '');
+  const baseHost = getActiveApiBaseUrl().replace(/\/api\/?$/, '');
 
   controleurActif = await initialiserFcm({
     apiBaseUrl: baseHost,

@@ -17,15 +17,6 @@ jest.mock('../src/fcm/session', () => ({
   arreterSessionFcm: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock('react-native-safe-area-context', () => {
-  const R = require('react');
-  const {View} = require('react-native');
-  return {
-    SafeAreaView: (p: any) => R.createElement(View, p),
-    SafeAreaProvider: (p: any) => R.createElement(View, p),
-  };
-});
-
 type R = ReactTestRenderer.ReactTestRenderer;
 const flush = () =>
   ReactTestRenderer.act(async () => {

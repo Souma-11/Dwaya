@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
 CREATE TABLE IF NOT EXISTS medicaments (
   id UUID PRIMARY KEY,
   nom TEXT NOT NULL,
+  dci TEXT,
   dosage TEXT NOT NULL,
   forme TEXT NOT NULL
 );
@@ -95,12 +96,6 @@ CREATE TABLE IF NOT EXISTS liens_aidant (
   CHECK (patient_id <> aidant_id)
 );
 
-ALTER TABLE ordonnances ADD COLUMN IF NOT EXISTS titre TEXT;
-ALTER TABLE liens_aidant ADD COLUMN IF NOT EXISTS invite_par UUID REFERENCES utilisateurs(id);
-
-CREATE INDEX IF NOT EXISTS idx_medicaments_nom ON medicaments(nom);
-CREATE INDEX IF NOT EXISTS idx_prises_heure_statut ON prises(heure_prevue, statut);
-CREATE INDEX IF NOT EXISTS idx_stocks_verifie_le ON stocks(verifie_le);
 CREATE TABLE IF NOT EXISTS fcm_tokens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
@@ -110,4 +105,11 @@ CREATE TABLE IF NOT EXISTS fcm_tokens (
   mis_a_jour_le TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE medicaments ADD COLUMN IF NOT EXISTS dci TEXT;
+ALTER TABLE ordonnances ADD COLUMN IF NOT EXISTS titre TEXT;
+ALTER TABLE liens_aidant ADD COLUMN IF NOT EXISTS invite_par UUID REFERENCES utilisateurs(id);
+
+CREATE INDEX IF NOT EXISTS idx_medicaments_nom ON medicaments(nom);
+CREATE INDEX IF NOT EXISTS idx_prises_heure_statut ON prises(heure_prevue, statut);
+CREATE INDEX IF NOT EXISTS idx_stocks_verifie_le ON stocks(verifie_le);
 CREATE INDEX IF NOT EXISTS idx_fcm_tokens_user_id ON fcm_tokens(user_id);
