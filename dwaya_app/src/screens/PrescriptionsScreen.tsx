@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   Modal,
@@ -21,12 +22,19 @@ import {
   type Asset,
   type ImagePickerResponse,
 } from 'react-native-image-picker';
-import { createPrescription, getPrescriptions } from '../services/dwayaApi';
+import {
+  createPrescription,
+  deletePrescription,
+  DWAYA_API_CONFIG,
+  getDwayaAuthHeaders,
+  getPrescriptions,
+} from '../services/dwayaApi';
 import { DWAYA_COLORS } from '../types/pharmacy';
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const DANGER_COLOR = '#D64545';
 
 const BASE_PICKER_OPTIONS = {
   mediaType: 'photo' as const,
@@ -60,6 +68,8 @@ interface OrdonnanceListItem {
   mimeType: string;
   tailleOctets: number;
   creeLe: string;
+  imageUri?: string | null;
+  photoUrl?: string | null;
 }
 
 function validateImageFile(
@@ -98,7 +108,46 @@ function formatBytes(bytes: number): string {
 }
 
 function isValidIsoDate(value: string): boolean {
-  return DATE_REGEX.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+  if (!DATE_REGEX.test(value)) {
+    return false;
+  }
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value
+  );
+}
+
+function resolvePrescriptionImageUri(item: OrdonnanceListItem): string {
+  const candidate = (item.imageUri ?? '').trim();
+  if (candidate.length > 0) {
+    if (
+      candidate.startsWith('http://') ||
+      candidate.startsWith('https://') ||
+      candidate.startsWith('data:') ||
+      candidate.startsWith('file://') ||
+      candidate.startsWith('content://')
+    ) {
+      return candidate;
+    }
+    const sep = candidate.startsWith('/') ? '' : '/';
+    return `${DWAYA_API_CONFIG.baseUrl}${sep}${candidate}`;
+  }
+
+  const photoUrl = (item.photoUrl ?? '').trim();
+  if (photoUrl.length > 0) {
+    if (
+      photoUrl.startsWith('http://') ||
+      photoUrl.startsWith('https://') ||
+      photoUrl.startsWith('data:')
+    ) {
+      return photoUrl;
+    }
+    const sep = photoUrl.startsWith('/') ? '' : '/';
+    return `${DWAYA_API_CONFIG.baseUrl}${sep}${photoUrl}`;
+  }
+
+  return '';
 }
 
 export const PrescriptionsScreen: React.FC = () => {
@@ -118,6 +167,14 @@ export const PrescriptionsScreen: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [isPicking, setIsPicking] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
+
+  const [selectedOrder, setSelectedOrder] = useState<OrdonnanceListItem | null>(
+    null,
+  );
+  const [imageLoading, setImageLoading] = useState<boolean>(false);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [imageReloadKey, setImageReloadKey] = useState<number>(0);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const loadList = useCallback(async (isRefresh = false) => {
     if (isRefresh) {
@@ -163,6 +220,67 @@ export const PrescriptionsScreen: React.FC = () => {
     setIsAddModalVisible(false);
   };
 
+  const openDetailModal = (item: OrdonnanceListItem) => {
+    const uri = resolvePrescriptionImageUri(item);
+    setSelectedOrder(item);
+    setImageError(null);
+    setImageLoading(Boolean(uri));
+    setImageReloadKey(0);
+  };
+
+  const closeDetailModal = () => {
+    if (deletingId) {
+      return;
+    }
+    setSelectedOrder(null);
+    setImageLoading(false);
+    setImageError(null);
+  };
+
+  const retryDetailImage = () => {
+    setImageError(null);
+    setImageLoading(true);
+    setImageReloadKey(prev => prev + 1);
+  };
+
+  const handleDelete = async (id: string) => {
+    setDeletingId(id);
+    setErrorMsg(null);
+    try {
+      await deletePrescription(id);
+      setItems(prev => prev.filter(item => item.id !== id));
+      setSelectedOrder(prev => (prev?.id === id ? null : prev));
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Impossible de supprimer l\'ordonnance.';
+      Alert.alert('Suppression impossible', msg);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const confirmDelete = (item: OrdonnanceListItem) => {
+    if (deletingId) {
+      return;
+    }
+    Alert.alert(
+      'Supprimer l\'ordonnance',
+      `Voulez-vous supprimer « ${item.titre} » ? Cette action est définitive.`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Supprimer',
+          style: 'destructive',
+          onPress: () => {
+            handleDelete(item.id);
+          },
+        },
+      ],
+    );
+  };
+
   const handlePickerResponse = (response: ImagePickerResponse) => {
     if (response.didCancel) {
       return;
@@ -196,7 +314,9 @@ export const PrescriptionsScreen: React.FC = () => {
     const check = validateImageFile(mimeType, tailleOctets);
     if (!check.valid) {
       setSelectedFile(null);
-      setFormError(check.error ?? 'Fichier non conforme (JPEG/PNG/WebP, 2 Mo max).');
+      setFormError(
+        check.error ?? 'Fichier non conforme (JPEG/PNG/WebP, 2 Mo max).',
+      );
       return;
     }
 
@@ -220,7 +340,7 @@ export const PrescriptionsScreen: React.FC = () => {
       handlePickerResponse(response);
     } catch (err) {
       setFormError(
-        err instanceof Error ? err.message : 'Impossible d’ouvrir la caméra.',
+        err instanceof Error ? err.message : 'Impossible d\'ouvrir la caméra.',
       );
     } finally {
       setIsPicking(false);
@@ -238,7 +358,7 @@ export const PrescriptionsScreen: React.FC = () => {
       handlePickerResponse(response);
     } catch (err) {
       setFormError(
-        err instanceof Error ? err.message : 'Impossible d’ouvrir la galerie.',
+        err instanceof Error ? err.message : 'Impossible d\'ouvrir la galerie.',
       );
     } finally {
       setIsPicking(false);
@@ -250,7 +370,7 @@ export const PrescriptionsScreen: React.FC = () => {
 
     const titreClean = titre.trim();
     if (titreClean.length < 2) {
-      setFormError('Saisissez un titre d’ordonnance (minimum 2 caractères).');
+      setFormError('Saisissez un titre d\'ordonnance (minimum 2 caractères).');
       return;
     }
 
@@ -292,35 +412,85 @@ export const PrescriptionsScreen: React.FC = () => {
       setFormError(
         err instanceof Error
           ? err.message
-          : 'Erreur lors de l’enregistrement de l’ordonnance.',
+          : 'Erreur lors de l\'enregistrement de l\'ordonnance.',
       );
     } finally {
       setSubmitting(false);
     }
   };
 
-  const renderItem = ({ item }: { item: OrdonnanceListItem }) => (
-    <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <Text style={styles.cardTitle} numberOfLines={1}>
-          {item.titre}
-        </Text>
-        <Text style={styles.cardDate}>{item.dateOrdonnance}</Text>
-      </View>
+  const detailImageUri = selectedOrder
+    ? resolvePrescriptionImageUri(selectedOrder)
+    : '';
+  const detailImageSource = detailImageUri
+    ? detailImageUri.startsWith('data:')
+      ? { uri: detailImageUri }
+      : { uri: detailImageUri, headers: getDwayaAuthHeaders() }
+    : null;
 
-      <Text style={styles.cardMeta}>
-        {item.medecin ? item.medecin : 'Médecin non précisé'}
-      </Text>
-      {item.notes ? <Text style={styles.cardNotes}>{item.notes}</Text> : null}
+  const renderItem = ({ item }: { item: OrdonnanceListItem }) => {
+    const isDeleting = deletingId === item.id;
+    return (
+      <View style={styles.card}>
+        <TouchableOpacity
+          onPress={() => openDetailModal(item)}
+          accessibilityRole="button"
+          accessibilityLabel={`Voir le détail de ${item.titre}`}
+          activeOpacity={0.75}
+        >
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle} numberOfLines={1}>
+              {item.titre}
+            </Text>
+            <Text style={styles.cardDate}>{item.dateOrdonnance}</Text>
+          </View>
 
-      <View style={styles.cardFooter}>
-        <Text style={styles.fileBadge}>
-          {item.mimeType.replace('image/', '').toUpperCase()} •{' '}
-          {formatBytes(item.tailleOctets)}
-        </Text>
+          <Text style={styles.cardMeta}>
+            {item.medecin ? item.medecin : 'Médecin non précisé'}
+          </Text>
+          {item.notes ? (
+            <Text style={styles.cardNotes} numberOfLines={2}>
+              {item.notes}
+            </Text>
+          ) : null}
+
+          <View style={styles.cardFooter}>
+            <Text style={styles.fileBadge}>
+              {item.mimeType.replace('image/', '').toUpperCase()} •{' '}
+              {formatBytes(item.tailleOctets)}
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        <View style={styles.cardActions}>
+          <TouchableOpacity
+            onPress={() => openDetailModal(item)}
+            accessibilityRole="button"
+            accessibilityLabel={`Voir la photo de ${item.titre}`}
+            style={styles.viewBtn}
+          >
+            <Text style={styles.viewBtnText}>Voir photo</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => confirmDelete(item)}
+            disabled={deletingId !== null}
+            accessibilityRole="button"
+            accessibilityLabel={`Supprimer ${item.titre}`}
+            style={[
+              styles.deleteBtn,
+              deletingId !== null && styles.disabledBtn,
+            ]}
+          >
+            {isDeleting ? (
+              <ActivityIndicator size="small" color={DANGER_COLOR} />
+            ) : (
+              <Text style={styles.deleteBtnText}>Supprimer</Text>
+            )}
+          </TouchableOpacity>
+        </View>
       </View>
-    </View>
-  );
+    );
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -352,14 +522,18 @@ export const PrescriptionsScreen: React.FC = () => {
         <View style={styles.centerState}>
           <Text style={styles.stateTitle}>Erreur de chargement</Text>
           <Text style={styles.stateSubtitle}>{errorMsg}</Text>
-          <TouchableOpacity onPress={() => loadList()} style={styles.retryBtn}>
+          <TouchableOpacity
+            onPress={() => loadList()}
+            accessibilityRole="button"
+            style={styles.retryBtn}
+          >
             <Text style={styles.retryBtnText}>Réessayer</Text>
           </TouchableOpacity>
         </View>
       ) : (
         <FlatList
           data={items}
-          keyExtractor={(item) => item.id}
+          keyExtractor={item => item.id}
           renderItem={renderItem}
           contentContainerStyle={styles.listContent}
           refreshControl={
@@ -373,13 +547,15 @@ export const PrescriptionsScreen: React.FC = () => {
             <View style={styles.centerState}>
               <Text style={styles.stateTitle}>Aucune ordonnance enregistrée</Text>
               <Text style={styles.stateSubtitle}>
-                Appuyez sur « + Ajouter » pour prendre une photo ou choisir une image.
+                Appuyez sur « + Ajouter » pour prendre une photo ou choisir une
+                image.
               </Text>
             </View>
           }
         />
       )}
 
+      {/* Modale d'ajout */}
       <Modal
         visible={isAddModalVisible}
         animationType="slide"
@@ -418,7 +594,7 @@ export const PrescriptionsScreen: React.FC = () => {
               <TextInput
                 value={dateOrdonnance}
                 onChangeText={setDateOrdonnance}
-                placeholder="2026-12-17"
+                placeholder="2026-12-19"
                 placeholderTextColor={DWAYA_COLORS.textMuted}
                 style={styles.input}
                 autoCapitalize="none"
@@ -468,7 +644,8 @@ export const PrescriptionsScreen: React.FC = () => {
                     style={styles.previewImage}
                   />
                   <Text style={styles.previewMeta} numberOfLines={1}>
-                    {selectedFile.fileName} • {formatBytes(selectedFile.tailleOctets)}
+                    {selectedFile.fileName} •{' '}
+                    {formatBytes(selectedFile.tailleOctets)}
                   </Text>
                 </View>
               ) : null}
@@ -504,6 +681,122 @@ export const PrescriptionsScreen: React.FC = () => {
           </View>
         </View>
       </Modal>
+
+      {/* Modale de détail et photo privée authentifiée */}
+      <Modal
+        visible={selectedOrder !== null}
+        animationType="slide"
+        transparent
+        onRequestClose={closeDetailModal}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            {selectedOrder ? (
+              <ScrollView showsVerticalScrollIndicator={false}>
+                <View style={styles.detailHeader}>
+                  <Text style={styles.detailTitle}>{selectedOrder.titre}</Text>
+                  <Text style={styles.detailDate}>
+                    {selectedOrder.dateOrdonnance}
+                  </Text>
+                </View>
+
+                <Text style={styles.detailMeta}>
+                  {selectedOrder.medecin
+                    ? selectedOrder.medecin
+                    : 'Médecin non précisé'}{' '}
+                  • {selectedOrder.mimeType.replace('image/', '').toUpperCase()}{' '}
+                  • {formatBytes(selectedOrder.tailleOctets)}
+                </Text>
+
+                {selectedOrder.notes ? (
+                  <Text style={styles.detailNotes}>{selectedOrder.notes}</Text>
+                ) : null}
+
+                <View style={styles.detailImageBox}>
+                  {detailImageSource ? (
+                    <>
+                      <Image
+                        key={`${selectedOrder.id}-${imageReloadKey}`}
+                        source={detailImageSource}
+                        resizeMode="contain"
+                        style={styles.detailImage}
+                        onLoadStart={() => {
+                          setImageLoading(true);
+                          setImageError(null);
+                        }}
+                        onLoad={() => setImageLoading(false)}
+                        onLoadEnd={() => setImageLoading(false)}
+                        onError={() => {
+                          setImageLoading(false);
+                          setImageError(
+                            'Impossible de charger la photo privée (vérifiez votre session ou le serveur).',
+                          );
+                        }}
+                      />
+                      {imageLoading ? (
+                        <View style={styles.imageOverlay}>
+                          <ActivityIndicator
+                            size="large"
+                            color={DWAYA_COLORS.teal}
+                          />
+                          <Text style={styles.imageOverlayText}>
+                            Chargement sécurisé...
+                          </Text>
+                        </View>
+                      ) : null}
+                      {imageError ? (
+                        <View style={styles.imageOverlay}>
+                          <Text style={styles.imageErrorText}>
+                            {imageError}
+                          </Text>
+                          <TouchableOpacity
+                            onPress={retryDetailImage}
+                            accessibilityRole="button"
+                            style={styles.retryBtn}
+                          >
+                            <Text style={styles.retryBtnText}>Réessayer</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ) : null}
+                    </>
+                  ) : (
+                    <Text style={styles.imageOverlayText}>
+                      Aucune photo associée à cette ordonnance.
+                    </Text>
+                  )}
+                </View>
+
+                <View style={styles.modalActions}>
+                  <TouchableOpacity
+                    onPress={() => confirmDelete(selectedOrder)}
+                    disabled={deletingId !== null}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Supprimer ${selectedOrder.titre}`}
+                    style={[
+                      styles.dangerSolidBtn,
+                      deletingId !== null && styles.disabledBtn,
+                    ]}
+                  >
+                    {deletingId === selectedOrder.id ? (
+                      <ActivityIndicator color={DWAYA_COLORS.white} />
+                    ) : (
+                      <Text style={styles.dangerSolidBtnText}>Supprimer</Text>
+                    )}
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={closeDetailModal}
+                    disabled={deletingId !== null}
+                    accessibilityRole="button"
+                    style={styles.cancelBtn}
+                  >
+                    <Text style={styles.cancelBtnText}>Fermer</Text>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -516,7 +809,8 @@ const styles = StyleSheet.create({
   header: {
     backgroundColor: DWAYA_COLORS.navy,
     paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) + 10 : 10,
+    paddingTop:
+      Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) + 10 : 10,
     paddingBottom: 14,
     flexDirection: 'row',
     alignItems: 'center',
@@ -537,7 +831,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   addBtn: {
-    minHeight: 42,
+    minHeight: 48,
     paddingHorizontal: 14,
     borderRadius: 10,
     backgroundColor: DWAYA_COLORS.mint,
@@ -601,6 +895,41 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: DWAYA_COLORS.textMuted,
   },
+  cardActions: {
+    marginTop: 12,
+    flexDirection: 'row',
+    gap: 10,
+  },
+  viewBtn: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: DWAYA_COLORS.teal,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+  },
+  viewBtnText: {
+    color: DWAYA_COLORS.teal,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  deleteBtn: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: DANGER_COLOR,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+  },
+  deleteBtnText: {
+    color: DANGER_COLOR,
+    fontSize: 14,
+    fontWeight: '700',
+  },
   centerState: {
     flex: 1,
     backgroundColor: DWAYA_COLORS.background,
@@ -623,7 +952,7 @@ const styles = StyleSheet.create({
   },
   retryBtn: {
     marginTop: 14,
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: 20,
     borderRadius: 10,
     backgroundColor: DWAYA_COLORS.teal,
@@ -680,7 +1009,7 @@ const styles = StyleSheet.create({
   },
   pickerBtn: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: DWAYA_COLORS.teal,
@@ -715,9 +1044,82 @@ const styles = StyleSheet.create({
   },
   formError: {
     marginTop: 12,
-    color: '#B91C1C',
+    color: DANGER_COLOR,
     fontSize: 13,
     fontWeight: '600',
+  },
+  detailHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  detailTitle: {
+    flex: 1,
+    fontSize: 18,
+    fontWeight: '700',
+    color: DWAYA_COLORS.navy,
+  },
+  detailDate: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: DWAYA_COLORS.teal,
+  },
+  detailMeta: {
+    fontSize: 13,
+    color: DWAYA_COLORS.textMuted,
+    marginTop: 6,
+  },
+  detailNotes: {
+    fontSize: 14,
+    color: DWAYA_COLORS.textPrimary,
+    marginTop: 10,
+    lineHeight: 20,
+    backgroundColor: DWAYA_COLORS.background,
+    borderRadius: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: DWAYA_COLORS.border,
+  },
+  detailImageBox: {
+    marginTop: 14,
+    minHeight: 260,
+    borderWidth: 1,
+    borderColor: DWAYA_COLORS.border,
+    borderRadius: 12,
+    backgroundColor: DWAYA_COLORS.background,
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+    padding: 8,
+  },
+  detailImage: {
+    width: '100%',
+    height: 300,
+    borderRadius: 8,
+  },
+  imageOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(248, 250, 252, 0.94)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  imageOverlayText: {
+    fontSize: 14,
+    color: DWAYA_COLORS.textMuted,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  imageErrorText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: DANGER_COLOR,
+    textAlign: 'center',
   },
   modalActions: {
     flexDirection: 'row',
@@ -748,6 +1150,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   saveBtnText: {
+    color: DWAYA_COLORS.white,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  dangerSolidBtn: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: 12,
+    backgroundColor: DANGER_COLOR,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dangerSolidBtnText: {
     color: DWAYA_COLORS.white,
     fontSize: 15,
     fontWeight: '700',
