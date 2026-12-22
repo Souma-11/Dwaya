@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {confirmer} from '../../components/ui/Confirm';
 import {
   ActivityIndicator,
   Alert,
@@ -15,6 +16,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { dateFr } from '../../utils/dateFr';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAppSelector } from '../../hooks/useAppStore';
 import {
   createSerieTraitement,
   getPlanningPatient,
@@ -57,6 +61,8 @@ export const PlanningPatientScreen: React.FC = () => {
   const [series, setSeries] = useState<SerieTraitement[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [filter, setFilter] = useState<PlanningFilter>('AUJOURDHUI');
+  const userId = useAppSelector(s => s.auth.user?.id);
+  const [horsLigne, setHorsLigne] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   // Modale ajout traitement (7 jours)
@@ -74,7 +80,17 @@ export const PlanningPatientScreen: React.FC = () => {
       const data = await getPlanningPatient();
       setPrises(data.prises);
       setSeries(data.series);
+      setHorsLigne(false);
+      AsyncStorage.setItem('dwaya_planning_cache', JSON.stringify({ userId, ...data })).catch(() => {});
     } catch (err) {
+      const brut = await AsyncStorage.getItem('dwaya_planning_cache').catch(() => null);
+      const cache = brut ? JSON.parse(brut) : null;
+      if (cache && cache.userId === userId) {
+        setPrises(cache.prises);
+        setSeries(cache.series);
+        setHorsLigne(true);
+        return;
+      }
       Alert.alert(
         'Erreur',
         err instanceof Error ? err.message : 'Impossible de charger votre planning.',
@@ -82,7 +98,7 @@ export const PlanningPatientScreen: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     loadPlanning();
@@ -96,6 +112,9 @@ export const PlanningPatientScreen: React.FC = () => {
     }
     return prises;
   }, [prises, filter, todayTunis]);
+
+  const duJour = prises.filter(p => p.dateTunis === todayTunis);
+  const prisesFaites = duJour.filter(p => p.statut === 'PRIS').length;
 
   const openAddModal = (prefill?: { nom: string; dosage: string; heure: string }) => {
     setMedicamentNom(prefill?.nom ?? '');
@@ -151,7 +170,7 @@ export const PlanningPatientScreen: React.FC = () => {
   };
 
   const confirmDeletePrise = (prise: PrisePatient) => {
-    Alert.alert(
+    confirmer(
       'Supprimer cette prise ?',
       `Retirer uniquement la prise de ${prise.medicamentNom} du ${prise.dateTunis} à ${prise.heureTunis} ?`,
       [
@@ -176,7 +195,7 @@ export const PlanningPatientScreen: React.FC = () => {
   };
 
   const confirmDeleteSerie = (serie: SerieTraitement) => {
-    Alert.alert(
+    confirmer(
       'Supprimer toute la série ?',
       `Toutes les occurrences de ${serie.medicamentNom} (${serie.dosage}) seront supprimées.`,
       [
@@ -208,11 +227,12 @@ export const PlanningPatientScreen: React.FC = () => {
       <View style={styles.card}>
         <View style={styles.cardHeader}>
           <View style={styles.cardTitleBlock}>
+            <Text style={hStyles.grand}>{item.heureTunis}</Text>
             <Text style={styles.medTitle}>
               {item.medicamentNom} • {item.dosage}
             </Text>
             <Text style={styles.timeMeta}>
-              {item.dateTunis} à {item.heureTunis} (Heure de Tunis)
+              {item.dateTunis === todayTunis ? 'Aujourd’hui' : dateFr(item.dateTunis)}
             </Text>
           </View>
           <View style={[styles.badge, { backgroundColor: badge.bg, borderColor: badge.border }]}>
@@ -229,7 +249,7 @@ export const PlanningPatientScreen: React.FC = () => {
               style={styles.markTakenBtn}
             >
               <Text style={styles.markTakenText}>
-                {isBusy ? 'Validation...' : '✓ Marquer Pris'}
+                {isBusy ? 'Validation...' : '✓ Marquer comme pris'}
               </Text>
             </TouchableOpacity>
           ) : (
@@ -260,10 +280,13 @@ export const PlanningPatientScreen: React.FC = () => {
             <Text style={styles.medTitle}>
               {item.medicamentNom} • {item.dosage}
             </Text>
-            <Text style={styles.timeMeta}>Chaque jour à {item.heureTunis} (Tunis)</Text>
+            <Text style={styles.timeMeta}>Chaque jour à {item.heureTunis}</Text>
             <Text style={styles.serieEndText}>
-              Fin de série : {item.dateFin} ({item.prisesEffectuees}/{item.totalPrises} prises)
+              Fin de série : {dateFr(item.dateFin)} ({item.prisesEffectuees}/{item.totalPrises} prises)
             </Text>
+            <View style={[progres.piste, { backgroundColor: '#E2E8F0' }]}>
+              <View style={[progres.barre, { width: `${(item.prisesEffectuees / Math.max(item.totalPrises, 1)) * 100}%` }]} />
+            </View>
           </View>
           <View
             style={[
@@ -296,7 +319,7 @@ export const PlanningPatientScreen: React.FC = () => {
             }
             style={styles.recreateBtn}
           >
-            <Text style={styles.recreateBtnText}>↻ Recréer 7 jours</Text>
+            <Text style={styles.recreateBtnText}>↻ Renouveler 7 j</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -320,7 +343,7 @@ export const PlanningPatientScreen: React.FC = () => {
           <View style={styles.headerTextArea}>
             <Text style={styles.headerTitle}>Mon Planning</Text>
             <Text style={styles.headerSubtitle}>
-              Rappels automatiques sur 7 jours • Africa/Tunis
+              Vos rappels de prise sur 7 jours
             </Text>
           </View>
           <TouchableOpacity
@@ -368,6 +391,34 @@ export const PlanningPatientScreen: React.FC = () => {
         </View>
       </View>
 
+      {horsLigne ? (
+        <TouchableOpacity onPress={loadPlanning} accessibilityRole="button" style={{ backgroundColor: '#FDF5E6', padding: 14 }}>
+          <Text style={{ color: COLORS.warningTexte, fontFamily: FONTS.texteMedium }}>
+            Planning non actualisé : dernières données enregistrées. Touchez pour réessayer.
+          </Text>
+        </TouchableOpacity>
+      ) : null}
+
+      {!loading && filter === 'AUJOURDHUI' && duJour.length > 0 ? (
+        <View style={progres.fond}>
+        <View style={progres.carte} accessible>
+          <Text style={progres.titre}>
+            {prisesFaites === duJour.length
+              ? 'Toutes les prises du jour sont faites'
+              : `${prisesFaites} sur ${duJour.length} prises faites aujourd’hui`}
+          </Text>
+          {duJour.some(p => p.statut !== 'PRIS') ? (
+            <Text style={hStyles.prochaine}>
+              À prendre : {duJour.filter(p => p.statut !== 'PRIS').map(p => p.heureTunis).sort()[0]}
+            </Text>
+          ) : null}
+          <View style={progres.piste}>
+            <View style={[progres.barre, { width: `${(prisesFaites / duJour.length) * 100}%` }]} />
+          </View>
+        </View>
+        </View>
+      ) : null}
+
       {loading ? (
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={COLORS.turquoise} />
@@ -401,7 +452,14 @@ export const PlanningPatientScreen: React.FC = () => {
           data={displayedPrises}
           keyExtractor={item => item.id}
           contentContainerStyle={styles.listContent}
-          renderItem={renderPriseCard}
+          renderItem={info => (
+            <>
+              {filter !== 'AUJOURDHUI' && info.item.dateTunis !== displayedPrises[info.index - 1]?.dateTunis ? (
+                <Text style={hStyles.jour}>{info.item.dateTunis === todayTunis ? 'Aujourd’hui' : dateFr(info.item.dateTunis)}</Text>
+              ) : null}
+              {renderPriseCard(info)}
+            </>
+          )}
         />
       )}
 
@@ -630,14 +688,7 @@ const styles = StyleSheet.create({
     gap: 10,
     marginTop: 12,
   },
-  markTakenBtn: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 10,
-    backgroundColor: COLORS.disponible,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  markTakenBtn: {flex: 1, backgroundColor: COLORS.turquoiseTexte, borderRadius: 12, minHeight: 48, alignItems: 'center', justifyContent: 'center'},
   markTakenText: {
     color: COLORS.blanc,
     fontSize: 15,
@@ -669,21 +720,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
-  deleteUnitBtn: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.rupture,
-    backgroundColor: COLORS.erreurFond,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deleteUnitText: {
-    color: COLORS.rupture,
-    fontSize: 13,
-    fontWeight: '700',
-  },
+  deleteUnitBtn: {alignSelf: 'flex-end', minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
+  deleteUnitText: {color: COLORS.texteSecondaire, fontSize: 13, textDecorationLine: 'underline'},
   modalSafe: {
     flex: 1,
     backgroundColor: COLORS.fond,
@@ -782,4 +820,17 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
   },
+});
+const hStyles = StyleSheet.create({
+  prochaine: { fontFamily: FONTS.texteMedium, fontSize: 13, color: COLORS.texte, marginTop: 4 },
+  grand: { fontFamily: FONTS.titre, fontSize: 26, color: COLORS.turquoiseTexte },
+  jour: { fontFamily: FONTS.sousTitre, fontSize: 15, color: COLORS.texte, marginBottom: 8, marginTop: 4 },
+});
+
+const progres = StyleSheet.create({
+  fond: { backgroundColor: COLORS.fond },
+  carte: { margin: 16, marginBottom: 0, padding: 16, borderRadius: 16, backgroundColor: COLORS.turquoiseClair },
+  titre: { fontFamily: FONTS.sousTitre, fontSize: 15, color: COLORS.texte },
+  piste: { height: 10, borderRadius: 5, backgroundColor: COLORS.blanc, marginTop: 10, overflow: 'hidden' },
+  barre: { height: 10, borderRadius: 5, backgroundColor: COLORS.disponible },
 });

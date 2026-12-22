@@ -4,6 +4,7 @@
 import React, {useState} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import IntroModal from '../../components/ui/IntroModal';
 import {SearchScreen} from '../SearchScreen';
 import {PrescriptionsScreen} from '../PrescriptionsScreen';
 import {PlanningPatientScreen} from './PlanningPatientScreen';
@@ -26,7 +27,7 @@ interface Props {
 }
 
 const TABS: Array<{key: PatientTab; label: string}> = [
-  {key: 'RECHERCHE', label: 'Carte'},
+  {key: 'RECHERCHE', label: 'Recherche'},
   {key: 'PLANNING', label: 'Planning'},
   {key: 'ORDONNANCES', label: 'Ordonnances'},
   {key: 'PARTAGE', label: 'Aidant'},
@@ -46,16 +47,19 @@ const renderTabIcon = (key: PatientTab, active: boolean) => {
   return <IconMapPin size={20} color={color} />;
 };
 
-export const EspacePatientScreen: React.FC<Props> = () => {
+export const EspacePatientScreen: React.FC<Props> = ({navigation}) => {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<PatientTab>('RECHERCHE');
 
   return (
     <View style={styles.container}>
+      <IntroModal />
       <View style={styles.content}>
-        {activeTab === 'RECHERCHE' ? (
-          <SearchScreen />
-        ) : activeTab === 'PLANNING' ? (
+        {/* La recherche reste montée : requête, filtres et carte sont conservés */}
+        <View style={[styles.content, activeTab !== 'RECHERCHE' && styles.hidden]}>
+          <SearchScreen onOpenProfile={() => navigation?.navigate?.('ProfilPatient')} />
+        </View>
+        {activeTab === 'RECHERCHE' ? null : activeTab === 'PLANNING' ? (
           <PlanningPatientScreen />
         ) : activeTab === 'ORDONNANCES' ? (
           <PrescriptionsScreen />
@@ -98,6 +102,9 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
+  },
+  hidden: {
+    display: 'none',
   },
   tabBar: {
     flexDirection: 'row',

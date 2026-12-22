@@ -5,7 +5,6 @@
 import React, {useEffect, useState} from 'react';
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -20,28 +19,15 @@ import TextField from '../../components/ui/TextField';
 import Button from '../../components/ui/Button';
 import {
   DwayaLogoMark,
-  IconShield,
   IconUsers,
 } from '../../components/ui/DwayaIcons';
 import {COLORS, FONTS, SHADOWS, SIZES} from '../../constants/theme';
-import {USE_MOCK_AUTH} from '../../constants';
-import {
-  getActiveApiBaseUrl,
-  resetActiveApiBaseUrl,
-  setActiveApiBaseUrl,
-} from '../../services/api';
 import {useAppDispatch, useAppSelector} from '../../hooks/useAppStore';
 import {clearError, login} from '../../store/slices/authSlice';
 import {validateLogin} from '../../utils/validation';
 import type {RootStackParamList} from '../../navigation/AppNavigator';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Connexion'>;
-
-const DEMO_ACCOUNTS = [
-  {label: 'Salma', role: 'Patient', email: 'salma@dwaya.tn', password: 'Password123!'},
-  {label: 'Karim', role: 'Aidant', email: 'karim@dwaya.tn', password: 'Password123!'},
-  {label: 'Dr Sami', role: 'Pharmacien', email: 'sami@dwaya.tn', password: 'Password123!'},
-];
 
 const ConnexionScreen: React.FC<Props> = ({navigation}) => {
   const dispatch = useAppDispatch();
@@ -50,11 +36,6 @@ const ConnexionScreen: React.FC<Props> = ({navigation}) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<{email?: string; password?: string}>({});
-
-  // Config serveur API (mode __DEV__ uniquement pour tester facilement en Wi-Fi sur Android)
-  const [serverModal, setServerModal] = useState(false);
-  const [serverUrl, setServerUrl] = useState(getActiveApiBaseUrl());
-  const [serverHint, setServerHint] = useState<string | null>(null);
 
   useEffect(
     () => () => {
@@ -69,31 +50,6 @@ const ConnexionScreen: React.FC<Props> = ({navigation}) => {
     if (Object.keys(e).length === 0) {
       dispatch(login({email: email.trim(), password}));
     }
-  };
-
-  const applyDemo = (demoEmail: string, demoPassword: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPassword);
-    setErrors({});
-    dispatch(clearError());
-  };
-
-  const saveServerUrl = async () => {
-    if (!/^https?:\/\/.+/i.test(serverUrl.trim())) {
-      setServerHint('Entrez une URL valide (ex : http://192.168.1.20:3000/api)');
-      return;
-    }
-    const saved = await setActiveApiBaseUrl(serverUrl);
-    setServerUrl(saved);
-    setServerHint(null);
-    setServerModal(false);
-  };
-
-  const resetServer = async () => {
-    const def = await resetActiveApiBaseUrl();
-    setServerUrl(def);
-    setServerHint(null);
-    setServerModal(false);
   };
 
   return (
@@ -152,7 +108,12 @@ const ConnexionScreen: React.FC<Props> = ({navigation}) => {
               autoComplete="password"
               returnKeyType="go"
               onSubmitEditing={submit}
-              leftIcon={<IconShield size={18} color={COLORS.turquoise} />}
+              leftIcon={
+                <View style={{alignItems: 'center'}}>
+                  <View style={{width: 10, height: 8, borderWidth: 2, borderBottomWidth: 0, borderTopLeftRadius: 6, borderTopRightRadius: 6, borderColor: COLORS.turquoise}} />
+                  <View style={{width: 16, height: 11, borderRadius: 3, backgroundColor: COLORS.turquoise}} />
+                </View>
+              }
             />
 
             {error ? (
@@ -179,80 +140,9 @@ const ConnexionScreen: React.FC<Props> = ({navigation}) => {
             </Pressable>
           </View>
 
-          {/* Raccourcis comptes démo & config serveur (__DEV__ uniquement) */}
-          {__DEV__ || USE_MOCK_AUTH ? (
-            <View style={styles.devPanel}>
-              <Text style={styles.devTitle}>Comptes de démonstration (dev)</Text>
-              <View style={styles.demoRow}>
-                {DEMO_ACCOUNTS.map(acc => (
-                  <Pressable
-                    key={acc.email}
-                    onPress={() => applyDemo(acc.email, acc.password)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remplir le compte ${acc.label}`}
-                    style={styles.demoChip}>
-                    <Text style={styles.demoName}>{acc.label}</Text>
-                    <Text style={styles.demoRole}>{acc.role}</Text>
-                  </Pressable>
-                ))}
-              </View>
-
-              {__DEV__ && !USE_MOCK_AUTH ? (
-                <Pressable
-                  onPress={() => {
-                    setServerUrl(getActiveApiBaseUrl());
-                    setServerHint(null);
-                    setServerModal(true);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Configurer l'URL du serveur API"
-                  style={styles.serverPill}>
-                  <Text style={styles.serverPillText} numberOfLines={1}>
-                    Serveur : {getActiveApiBaseUrl()}
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* Modale configuration URL serveur en développement Wi-Fi */}
-      <Modal
-        visible={serverModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setServerModal(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Serveur API (développement)</Text>
-            <Text style={styles.modalSub}>
-              En USB avec `adb reverse tcp:3000 tcp:3000`, gardez localhost. En Wi-Fi, indiquez l’IP locale de votre PC (ex : http://192.168.1.25:3000/api).
-            </Text>
-            <TextField
-              label="URL de base de l’API"
-              value={serverUrl}
-              onChangeText={setServerUrl}
-              error={serverHint ?? undefined}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-            />
-            <Button title="Enregistrer" onPress={saveServerUrl} />
-            <Button
-              title="Réinitialiser (localhost)"
-              variant="secondary"
-              onPress={resetServer}
-              style={styles.modalBtnGap}
-            />
-            <Pressable
-              onPress={() => setServerModal(false)}
-              style={styles.modalCancel}>
-              <Text style={styles.modalCancelText}>Fermer</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 };
