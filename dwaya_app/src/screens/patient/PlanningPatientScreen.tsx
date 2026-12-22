@@ -84,12 +84,23 @@ export const PlanningPatientScreen: React.FC = () => {
       AsyncStorage.setItem('dwaya_planning_cache', JSON.stringify({ userId, ...data })).catch(() => {});
     } catch (err) {
       const brut = await AsyncStorage.getItem('dwaya_planning_cache').catch(() => null);
-      const cache = brut ? JSON.parse(brut) : null;
-      if (cache && cache.userId === userId) {
-        setPrises(cache.prises);
-        setSeries(cache.series);
-        setHorsLigne(true);
-        return;
+      if (brut) {
+        try {
+          const cache = JSON.parse(brut);
+          if (
+            cache &&
+            cache.userId === userId &&
+            Array.isArray(cache.prises) &&
+            Array.isArray(cache.series)
+          ) {
+            setPrises(cache.prises);
+            setSeries(cache.series);
+            setHorsLigne(true);
+            return;
+          }
+        } catch {
+          AsyncStorage.removeItem('dwaya_planning_cache').catch(() => {});
+        }
       }
       Alert.alert(
         'Erreur',

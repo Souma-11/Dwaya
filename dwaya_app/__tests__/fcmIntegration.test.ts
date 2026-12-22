@@ -156,7 +156,7 @@ afterAll(() => {
 });
 
 describe('API FCM – contrat exact avec le backend', () => {
-  it('enregistre le token via PUT /api/auth/fcm-token avec {fcm_token} et le JWT', async () => {
+  it('enregistre le token via POST /api/fcm/token avec {fcmToken, plateforme} et le JWT', async () => {
     await enregistrerFcmToken(
       {
         apiBaseUrl: 'http://localhost:3000',
@@ -168,15 +168,15 @@ describe('API FCM – contrat exact avec le backend', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('http://localhost:3000/api/auth/fcm-token');
-    expect(init.method).toBe('PUT');
+    expect(url).toBe('http://localhost:3000/api/fcm/token');
+    expect(init.method).toBe('POST');
     expect(init.headers.Authorization).toBe('Bearer jwt-abc');
-    expect(corpsAppel()).toEqual({fcm_token: 'token-xyz'});
+    expect(corpsAppel()).toEqual({fcmToken: 'token-xyz', plateforme: 'android'});
     expect(corpsAppel()).not.toHaveProperty('userId');
     expect(init.headers).not.toHaveProperty('x-user-id');
   });
 
-  it('dissocie via PUT /api/auth/fcm-token avec {fcm_token: null} et le JWT', async () => {
+  it('dissocie via DELETE /api/fcm/token avec {fcmToken} et le JWT', async () => {
     await dissocierFcmToken(
       {
         apiBaseUrl: 'http://localhost:3000',
@@ -188,10 +188,10 @@ describe('API FCM – contrat exact avec le backend', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('http://localhost:3000/api/auth/fcm-token');
-    expect(init.method).toBe('PUT');
+    expect(url).toBe('http://localhost:3000/api/fcm/token');
+    expect(init.method).toBe('DELETE');
     expect(init.headers.Authorization).toBe('Bearer jwt-abc');
-    expect(corpsAppel()).toEqual({fcm_token: null});
+    expect(corpsAppel()).toEqual({fcmToken: 'token-xyz'});
     expect(init.headers).not.toHaveProperty('x-user-id');
   });
 
@@ -207,7 +207,7 @@ describe('API FCM – contrat exact avec le backend', () => {
 });
 
 describe('Parcours authentification et session FCM', () => {
-  it('login reussi : permission Android 13 demandee avant getToken puis PUT token', async () => {
+  it('login reussi : permission Android 13 demandee avant getToken puis POST token', async () => {
     const requetePermission = accorderPermissionAndroid();
     jest.spyOn(authService, 'login').mockResolvedValue(session('user-1', 'jwt-login'));
 
@@ -220,10 +220,10 @@ describe('Parcours authentification et session FCM', () => {
       mGetToken.mock.invocationCallOrder[0],
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3000/api/auth/fcm-token');
-    expect(fetchMock.mock.calls[0][1].method).toBe('PUT');
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3000/api/fcm/token');
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST');
     expect(enTeteAppel().Authorization).toBe('Bearer jwt-login');
-    expect(corpsAppel()).toEqual({fcm_token: FCM_TOKEN});
+    expect(corpsAppel()).toEqual({fcmToken: FCM_TOKEN, plateforme: 'android'});
     expect(store.getState().auth.isAuthenticated).toBe(true);
   });
 
@@ -245,7 +245,7 @@ describe('Parcours authentification et session FCM', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(enTeteAppel().Authorization).toBe('Bearer jwt-register');
-    expect(corpsAppel()).toEqual({fcm_token: FCM_TOKEN});
+    expect(corpsAppel()).toEqual({fcmToken: FCM_TOKEN, plateforme: 'android'});
     expect(store.getState().auth.isAuthenticated).toBe(true);
   });
 
@@ -262,7 +262,7 @@ describe('Parcours authentification et session FCM', () => {
     expect(mGetToken).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(enTeteAppel().Authorization).toBe('Bearer jwt-restored');
-    expect(corpsAppel()).toEqual({fcm_token: FCM_TOKEN});
+    expect(corpsAppel()).toEqual({fcmToken: FCM_TOKEN, plateforme: 'android'});
   });
 
   it('ne demarre jamais FCM sans session authentifiee valide', async () => {
@@ -370,10 +370,10 @@ describe('Parcours authentification et session FCM', () => {
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(enTeteAppel().Authorization).toBe('Bearer jwt-1-renouvele');
-    expect(corpsAppel()).toEqual({fcm_token: 'token-rafraichi'});
+    expect(corpsAppel()).toEqual({fcmToken: 'token-rafraichi', plateforme: 'android'});
   });
 
-  it('logout dissocie via PUT fcm_token null, supprime le token local et desabonne', async () => {
+  it('logout dissocie via DELETE fcmToken, supprime le token local et desabonne', async () => {
     accorderPermissionAndroid();
     const logoutSpy = jest.spyOn(authService, 'logout').mockResolvedValue(undefined);
     await demarrerSessionFcm('user-1', 'jwt-1');
@@ -383,10 +383,10 @@ describe('Parcours authentification et session FCM', () => {
     await store.dispatch(logout());
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3000/api/auth/fcm-token');
-    expect(fetchMock.mock.calls[0][1].method).toBe('PUT');
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3000/api/fcm/token');
+    expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
     expect(enTeteAppel().Authorization).toBe('Bearer jwt-1');
-    expect(corpsAppel()).toEqual({fcm_token: null});
+    expect(corpsAppel()).toEqual({fcmToken: FCM_TOKEN});
     expect(mDeleteToken).toHaveBeenCalledTimes(1);
     expect(unsubscribeSpies[0]).toHaveBeenCalledTimes(1);
     expect(logoutSpy).toHaveBeenCalledTimes(1);
@@ -406,9 +406,9 @@ describe('Parcours authentification et session FCM', () => {
     expect(mOnTokenRefresh).toHaveBeenCalledTimes(2);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(enTeteAppel(0).Authorization).toBe('Bearer jwt-1');
-    expect(corpsAppel(0)).toEqual({fcm_token: null});
+    expect(corpsAppel(0)).toEqual({fcmToken: FCM_TOKEN});
     expect(enTeteAppel(1).Authorization).toBe('Bearer jwt-2');
-    expect(corpsAppel(1)).toEqual({fcm_token: FCM_TOKEN});
+    expect(corpsAppel(1)).toEqual({fcmToken: FCM_TOKEN, plateforme: 'android'});
   });
 
   it('reconnexion apres logout : nouvel abonnement unique et nouveau JWT utilise', async () => {
@@ -425,7 +425,7 @@ describe('Parcours authentification et session FCM', () => {
     expect(mOnTokenRefresh).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(enTeteAppel(0).Authorization).toBe('Bearer jwt-2-after-logout');
-    expect(corpsAppel(0)).toEqual({fcm_token: FCM_TOKEN});
+    expect(corpsAppel(0)).toEqual({fcmToken: FCM_TOKEN, plateforme: 'android'});
   });
 
   it('session expiree (401) arrete FCM et desabonne aussi la session', async () => {
@@ -438,7 +438,7 @@ describe('Parcours authentification et session FCM', () => {
     await new Promise<void>(resolve => setTimeout(resolve, 20));
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(corpsAppel(0)).toEqual({fcm_token: null});
+    expect(corpsAppel(0)).toEqual({fcmToken: FCM_TOKEN});
     expect(mDeleteToken).toHaveBeenCalledTimes(1);
     expect(unsubscribeSpies[0]).toHaveBeenCalledTimes(1);
     expect(appStore.getState().auth.isAuthenticated).toBe(false);
