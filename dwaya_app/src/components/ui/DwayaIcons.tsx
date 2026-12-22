@@ -3,7 +3,7 @@
 // (aucune dépendance native supplémentaire → build Android garanti)
 // ============================================================
 import React from 'react';
-import {StyleSheet, View} from 'react-native';
+import {Image, StyleSheet, View} from 'react-native';
 import {COLORS} from '../../constants/theme';
 
 interface IconProps {
@@ -11,46 +11,14 @@ interface IconProps {
   color?: string;
 }
 
-export const DwayaLogoMark: React.FC<{size?: number}> = ({size = 64}) => {
-  const radius = Math.round(size * 0.28);
-  const crossArm = Math.round(size * 0.46);
-  const crossThick = Math.max(4, Math.round(size * 0.14));
-
-  return (
-    <View style={[styles.logoOuter, {width: size, height: size, borderRadius: radius}]}>
-      <View
-        style={[
-          styles.logoGlow,
-          {width: size * 0.88, height: size * 0.88, borderRadius: radius - 2},
-        ]}>
-        <View
-          style={[
-            styles.crossBar,
-            {width: crossArm, height: crossThick, borderRadius: crossThick / 2},
-          ]}
-        />
-        <View
-          style={[
-            styles.crossBar,
-            {width: crossThick, height: crossArm, borderRadius: crossThick / 2},
-          ]}
-        />
-        <View
-          style={[
-            styles.logoDot,
-            {
-              width: Math.max(7, Math.round(size * 0.16)),
-              height: Math.max(7, Math.round(size * 0.16)),
-              borderRadius: size * 0.08,
-              top: size * 0.12,
-              right: size * 0.12,
-            },
-          ]}
-        />
-      </View>
-    </View>
-  );
-};
+export const DwayaLogoMark: React.FC<{size?: number}> = ({size = 64}) => (
+  <Image
+    source={require('../../assets/logo.png')}
+    style={{width: size, height: size, borderRadius: Math.round(size * 0.24)}}
+    resizeMode="contain"
+    accessibilityLabel="Logo Dwaya"
+  />
+);
 
 export const IconSearch: React.FC<IconProps> = ({size = 20, color = COLORS.texteSecondaire}) => {
   const ring = Math.round(size * 0.68);
@@ -510,22 +478,8 @@ export const IconChevronRight: React.FC<IconProps> = ({size = 18, color = COLORS
 };
 
 const styles = StyleSheet.create({
-  box: {alignItems: 'center', justifyContent: 'center', position: 'relative'},
-  logoOuter: {
-    backgroundColor: COLORS.turquoise,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(67,198,172,0.55)',
-  },
-  logoGlow: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
   crossBar: {position: 'absolute', backgroundColor: COLORS.blanc},
-  logoDot: {position: 'absolute', backgroundColor: COLORS.menthe},
+  box: {alignItems: 'center', justifyContent: 'center', position: 'relative'},
   searchRing: {position: 'absolute'},
   searchHandle: {position: 'absolute', transform: [{rotate: '45deg'}]},
   pinHead: {

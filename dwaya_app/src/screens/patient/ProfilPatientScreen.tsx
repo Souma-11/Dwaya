@@ -4,6 +4,7 @@
 // (EN_ATTENTE / ACCEPTE), révocation immédiate. L'aidant ne voit le
 // planning qu'en LECTURE SEULE (contrôle serveur – SEC-04).
 // ============================================================
+import {confirmer} from '../../components/ui/Confirm';
 import React, {useCallback, useEffect, useState} from 'react';
 import {
   ActivityIndicator,
@@ -23,6 +24,7 @@ import Snackbar from '../../components/ui/Snackbar';
 import {COLORS, FONTS, SIZES} from '../../constants/theme';
 import {EMAIL_RE} from '../../utils/validation';
 import {formatDateTime, formatRelative} from '../../utils/format';
+import {logout} from '../../store/slices/authSlice';
 import {useAppDispatch, useAppSelector} from '../../hooks/useAppStore';
 import {
   clearError,
@@ -84,7 +86,7 @@ const ProfilPatientScreen: React.FC<Props> = ({navigation}) => {
     if (!lien) {
       return;
     }
-    Alert.alert(
+    confirmer(
       'Révoquer l\u2019accès',
       `${lien.aidant?.prenom ?? 'Votre aidant'} ne pourra plus consulter votre planning. L'accès est coupé immédiatement.`,
       [
@@ -102,7 +104,7 @@ const ProfilPatientScreen: React.FC<Props> = ({navigation}) => {
     if (!lien) {
       return;
     }
-    Alert.alert('Annuler l\u2019invitation', `L'invitation envoyée à ${lien.aidant?.email ?? ''} sera supprimée.`, [
+    confirmer('Annuler l\u2019invitation', `L'invitation envoyée à ${lien.aidant?.email ?? ''} sera supprimée.`, [
       {text: 'Annuler', style: 'cancel'},
       {
         text: 'Annuler l\u2019invitation',
@@ -236,6 +238,17 @@ const ProfilPatientScreen: React.FC<Props> = ({navigation}) => {
             />
           </View>
         ) : null}
+        <Button
+          title="Se déconnecter"
+          variant="outlineDanger"
+          style={{marginTop: 32}}
+          onPress={() =>
+            confirmer('Déconnexion', 'Voulez-vous vraiment vous déconnecter ?', [
+              {text: 'Annuler', style: 'cancel'},
+              {text: 'Se déconnecter', style: 'destructive', onPress: () => dispatch(logout())},
+            ])
+          }
+        />
       </ScrollView>
 
       <Snackbar message={notice} variant="success" />

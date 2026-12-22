@@ -1,3 +1,5 @@
+import {dateFr} from '../utils/dateFr';
+import {confirmer} from '../components/ui/Confirm';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -265,7 +267,7 @@ export const PrescriptionsScreen: React.FC = () => {
     if (deletingId) {
       return;
     }
-    Alert.alert(
+    confirmer(
       'Supprimer l\'ordonnance',
       `Voulez-vous supprimer « ${item.titre} » ? Cette action est définitive.`,
       [
@@ -442,7 +444,7 @@ export const PrescriptionsScreen: React.FC = () => {
             <Text style={styles.cardTitle} numberOfLines={1}>
               {item.titre}
             </Text>
-            <Text style={styles.cardDate}>{item.dateOrdonnance}</Text>
+            <Text style={styles.cardDate}>{dateFr(item.dateOrdonnance)}</Text>
           </View>
 
           <Text style={styles.cardMeta}>
@@ -454,12 +456,6 @@ export const PrescriptionsScreen: React.FC = () => {
             </Text>
           ) : null}
 
-          <View style={styles.cardFooter}>
-            <Text style={styles.fileBadge}>
-              {item.mimeType.replace('image/', '').toUpperCase()} •{' '}
-              {formatBytes(item.tailleOctets)}
-            </Text>
-          </View>
         </TouchableOpacity>
 
         <View style={styles.cardActions}>
@@ -671,7 +667,7 @@ export const PrescriptionsScreen: React.FC = () => {
                   ]}
                 >
                   {submitting ? (
-                    <ActivityIndicator color={DWAYA_COLORS.white} />
+                    <ActivityIndicator color={DANGER_COLOR} />
                   ) : (
                     <Text style={styles.saveBtnText}>Enregistrer</Text>
                   )}
@@ -696,7 +692,7 @@ export const PrescriptionsScreen: React.FC = () => {
                 <View style={styles.detailHeader}>
                   <Text style={styles.detailTitle}>{selectedOrder.titre}</Text>
                   <Text style={styles.detailDate}>
-                    {selectedOrder.dateOrdonnance}
+                    {dateFr(selectedOrder.dateOrdonnance)}
                   </Text>
                 </View>
 
@@ -915,21 +911,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
-  deleteBtn: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: DANGER_COLOR,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-  },
-  deleteBtnText: {
-    color: DANGER_COLOR,
-    fontSize: 14,
-    fontWeight: '700',
-  },
+  deleteBtn: {alignSelf: 'flex-end', minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
+  deleteBtnText: {color: "#4B5A6E", fontSize: 13, textDecorationLine: 'underline'},
   centerState: {
     flex: 1,
     backgroundColor: DWAYA_COLORS.background,
@@ -1154,19 +1137,8 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
   },
-  dangerSolidBtn: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 12,
-    backgroundColor: DANGER_COLOR,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  dangerSolidBtnText: {
-    color: DWAYA_COLORS.white,
-    fontSize: 15,
-    fontWeight: '700',
-  },
+  dangerSolidBtn: {alignSelf: 'flex-end', minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
+  dangerSolidBtnText: {color: "#4B5A6E", fontSize: 13, textDecorationLine: 'underline'},
   disabledBtn: {
     opacity: 0.6,
   },

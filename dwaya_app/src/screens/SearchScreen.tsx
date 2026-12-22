@@ -1,6 +1,7 @@
 // ============================================================
 // DWAYA – Écrans 3 & 4 : Recherche & Carte OSM (F2 / F3)
 // ============================================================
+import Skeleton from '../components/ui/Skeleton';
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   ActivityIndicator,
@@ -28,6 +29,7 @@ import {
   IconMapPin,
   IconNavigation,
   IconSearch,
+  IconUsers,
 } from '../components/ui/DwayaIcons';
 import {searchMedications} from '../services/dwayaApi';
 import {useAppDispatch} from '../hooks/useAppStore';
@@ -44,10 +46,10 @@ type ViewMode = 'CARTE' | 'LISTE';
 
 const SUGGESTIONS = ['Doliprane', 'Metformine', 'Ventoline', 'Amlodipine', 'Levothyrox', 'Kardegic'];
 
-export const SearchScreen: React.FC = () => {
+export const SearchScreen: React.FC<{onOpenProfile?: () => void}> = ({onOpenProfile}) => {
   const dispatch = useAppDispatch();
-  const [query, setQuery] = useState<string>('Doliprane');
-  const [debouncedQuery, setDebouncedQuery] = useState<string>('Doliprane');
+  const [query, setQuery] = useState<string>('');
+  const [debouncedQuery, setDebouncedQuery] = useState<string>('');
   const [filterMode, setFilterMode] = useState<FilterMode>('TOUS');
   const [viewMode, setViewMode] = useState<ViewMode>('CARTE');
   const [gpsActif, setGpsActif] = useState<boolean>(false);
@@ -165,8 +167,8 @@ export const SearchScreen: React.FC = () => {
     };
   }, [debouncedQuery, userLocation, gpsActif]);
 
-  const results: PharmacieResultat[] = useMemo(() => {
-    return rawResults.filter(item => {
+  const { results, anciensAffiches } = useMemo(() => {
+    const filtres: PharmacieResultat[] = rawResults.filter(item => {
       if (filterMode === 'DISPONIBLE') {
         return item.statutEffectif === 'DISPONIBLE';
       }
@@ -175,6 +177,8 @@ export const SearchScreen: React.FC = () => {
       }
       return true;
     });
+    const repli = filtres.length === 0 && filterMode !== 'TOUS' && filterMode !== 'DISPONIBLE';
+    return { results: repli ? rawResults : filtres, anciensAffiches: repli && rawResults.length > 0 };
   }, [rawResults, filterMode]);
 
   useEffect(() => {
@@ -188,9 +192,8 @@ export const SearchScreen: React.FC = () => {
   }, [results, selectedPharmacy]);
 
   const openNativeNavigation = async (pharmacy: PharmacieResultat) => {
-    const label = encodeURIComponent(pharmacy.nom);
-    const geoUrl = `geo:${pharmacy.latitude},${pharmacy.longitude}?q=${pharmacy.latitude},${pharmacy.longitude}(${label})`;
-    const webFallback = `https://www.openstreetmap.org/?mlat=${pharmacy.latitude}&mlon=${pharmacy.longitude}#map=17/${pharmacy.latitude}/${pharmacy.longitude}`;
+    const geoUrl = `google.navigation:q=${pharmacy.latitude},${pharmacy.longitude}`;
+    const webFallback = `https://www.google.com/maps/dir/?api=1&destination=${pharmacy.latitude},${pharmacy.longitude}`;
 
     try {
       const supported = await Linking.canOpenURL(geoUrl);
@@ -211,7 +214,7 @@ export const SearchScreen: React.FC = () => {
     <View style={[styles.card, isBottomOverlay && styles.bottomOverlayCard]}>
       <View style={styles.cardHeader}>
         <View style={styles.cardTitleBlock}>
-          <Text style={styles.pharmacyName} numberOfLines={1}>
+          <Text style={styles.pharmacyName} numberOfLines={2}>
             {item.nom}
           </Text>
           <Text style={styles.medicineSubtitle} numberOfLines={1}>
@@ -224,6 +227,7 @@ export const SearchScreen: React.FC = () => {
       <Text style={styles.addressText} numberOfLines={2}>
         {item.adresse}
       </Text>
+      {item.horaires ? null : <Text style={styles.hoursText}>Horaires non renseignés</Text>}
       {item.horaires ? (
         <Text style={styles.hoursText}>Horaires : {item.horaires}</Text>
       ) : null}
@@ -240,12 +244,12 @@ export const SearchScreen: React.FC = () => {
           </Text>
         </View>
 
-        {gpsActif && item.distanceKm !== null ? (
+        {gpsActif && item.distanceKm !== null && item.distanceKm <= 300 ? (
           <View style={styles.distancePill}>
             <Text style={styles.distanceText}>{item.distanceKm} km</Text>
           </View>
         ) : (
-          <Text style={styles.noDistanceText}>GPS inactif</Text>
+          <Text style={styles.noDistanceText}>{gpsActif ? 'Position imprécise' : 'GPS inactif'}</Text>
         )}
       </View>
 
@@ -265,15 +269,17 @@ export const SearchScreen: React.FC = () => {
       <HeroHeader
         compact
         eyebrow="Disponibilité locale"
-        title="Trouver un médicament"
+        title="Rechercher"
         rightSlot={
-          <Pressable
-            onPress={confirmLogout}
-            accessibilityRole="button"
-            accessibilityLabel="Se déconnecter"
-            style={styles.logoutIconBtn}>
-            <IconLogout size={20} color={COLORS.blanc} />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              onPress={onOpenProfile}
+              accessibilityRole="button"
+              accessibilityLabel="Mon profil"
+              style={styles.logoutIconBtn}>
+              <IconUsers size={20} color={COLORS.blanc} />
+            </Pressable>
+          </View>
         }>
         {/* Barre de recherche */}
         <View style={styles.searchBar}>
@@ -302,6 +308,7 @@ export const SearchScreen: React.FC = () => {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.suggestionsRow}>
           {SUGGESTIONS.map(item => {
             const active = query.trim().toLowerCase() === item.toLowerCase();
@@ -312,6 +319,7 @@ export const SearchScreen: React.FC = () => {
                   setQuery(item);
                   setDebouncedQuery(item);
                 }}
+                hitSlop={{top: 10, bottom: 10}}
                 style={[styles.sugChip, active && styles.sugChipActive]}>
                 <Text style={[styles.sugText, active && styles.sugTextActive]}>
                   {item}
@@ -340,7 +348,8 @@ export const SearchScreen: React.FC = () => {
                   key={key}
                   onPress={() => setFilterMode(key)}
                   accessibilityRole="button"
-                  style={[styles.filterChip, active && styles.filterChipActive]}>
+                  hitSlop={{top: 10, bottom: 10}}
+                style={[styles.filterChip, active && styles.filterChipActive]}>
                   <Text style={[styles.filterText, active && styles.filterTextActive]}>
                     {label}
                   </Text>
@@ -386,10 +395,7 @@ export const SearchScreen: React.FC = () => {
       ) : null}
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={COLORS.turquoise} />
-          <Text style={styles.loadingText}>Recherche des pharmacies proches…</Text>
-        </View>
+        <Skeleton />
       ) : errorMsg ? (
         <EmptyState
           icon={<IconMapPin size={26} color={COLORS.rupture} />}
@@ -409,6 +415,8 @@ export const SearchScreen: React.FC = () => {
           icon={<IconMapPin size={26} color={COLORS.turquoise} />}
           title="Aucune pharmacie trouvée"
           subtitle="Essayez un autre médicament ou élargissez vos filtres de fraîcheur."
+          actionLabel={filterMode !== 'TOUS' ? 'Afficher tous les résultats' : undefined}
+          onAction={() => setFilterMode('TOUS')}
         />
       ) : viewMode === 'CARTE' ? (
         <View style={styles.mapWrapper}>
@@ -423,6 +431,7 @@ export const SearchScreen: React.FC = () => {
         </View>
       ) : (
         <FlatList
+          ListHeaderComponent={anciensAffiches ? <Text style={styles.addressText}>Aucune vérification de moins de 4 h : voici les plus anciennes.</Text> : undefined}
           data={results}
           keyExtractor={item => item.id}
           contentContainerStyle={styles.listContent}
@@ -435,6 +444,7 @@ export const SearchScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: COLORS.fond},
+  headerActions: {flexDirection: 'row', gap: 8},
   logoutIconBtn: {
     width: 48,
     height: 48,
@@ -628,16 +638,7 @@ const styles = StyleSheet.create({
   },
   distanceText: {fontFamily: FONTS.texteBold, fontSize: 12, color: COLORS.turquoiseTexte},
   noDistanceText: {fontFamily: FONTS.texte, fontSize: 12, color: COLORS.texteSecondaire},
-  ctaButton: {
-    minHeight: SIZES.boutonMin,
-    borderRadius: 13,
-    backgroundColor: COLORS.turquoise,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    ...SHADOWS.button,
-  },
+  ctaButton: {alignSelf: 'flex-start', flexDirection: 'row', gap: 8, alignItems: 'center', minHeight: 44, paddingHorizontal: 18, borderRadius: 12, backgroundColor: COLORS.turquoiseTexte, marginTop: 10},
   ctaPressed: {opacity: 0.88, transform: [{scale: 0.99}]},
   ctaButtonText: {fontFamily: FONTS.sousTitre, color: COLORS.blanc, fontSize: SIZES.base},
 });

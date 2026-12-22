@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import {confirmer} from '../../components/ui/Confirm';
 import {
   ActivityIndicator,
   Alert,
@@ -69,7 +70,7 @@ export const PartageAidantScreen: React.FC = () => {
   };
 
   const confirmRevoke = (lien: LienAidantPatient) => {
-    Alert.alert(
+    confirmer(
       'Révoquer l’accès de cet aidant ?',
       `${lien.aidant.nom} (${lien.aidant.email}) perdra immédiatement tout accès en lecture à votre planning.`,
       [
@@ -103,7 +104,7 @@ export const PartageAidantScreen: React.FC = () => {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Partage Aidant</Text>
         <Text style={styles.headerSubtitle}>
-          Autorisez un proche inscrit à suivre vos prises en lecture seule
+          Suivi de vos prises en lecture seule
         </Text>
       </View>
 
@@ -162,6 +163,9 @@ export const PartageAidantScreen: React.FC = () => {
             return (
               <View key={lien.id} style={styles.card}>
                 <View style={styles.rowBetween}>
+                  <View style={{ width: 44, height: 44, borderRadius: 22, marginRight: 12, backgroundColor: COLORS.turquoiseTexte, alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ color: COLORS.blanc, fontSize: 18, fontWeight: '700' }}>{lien.aidant.nom.charAt(0).toUpperCase()}</Text>
+                  </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.aidantName}>{lien.aidant.nom}</Text>
                     <Text style={styles.aidantEmail}>{lien.aidant.email}</Text>
@@ -193,7 +197,7 @@ export const PartageAidantScreen: React.FC = () => {
                   style={styles.revokeBtn}
                 >
                   <Text style={styles.revokeBtnText}>
-                    {isBusy ? 'Révocation...' : 'Révoquer l’accès immédiatement'}
+                    {isBusy ? 'Révocation...' : 'Révoquer l’accès'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -341,19 +345,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  revokeBtn: {
-    marginTop: 14,
-    minHeight: 48,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.rupture,
-    backgroundColor: COLORS.erreurFond,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  revokeBtnText: {
-    color: COLORS.rupture,
-    fontSize: 15,
-    fontWeight: '700',
-  },
+  revokeBtn: {alignSelf: 'flex-end', minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
+  revokeBtnText: {color: COLORS.rupture, fontSize: 14, fontFamily: FONTS.texteBold},
 });

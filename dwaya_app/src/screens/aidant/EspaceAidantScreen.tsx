@@ -1,4 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import {confirmer} from '../../components/ui/Confirm';
 import {
   ActivityIndicator,
   Alert,
@@ -150,7 +151,7 @@ export const EspaceAidantScreen: React.FC = () => {
 
   const handleSupprimerLien = () => {
     if (!token || !lien) return;
-    Alert.alert(
+    confirmer(
       'Dissocier le patient',
       `Voulez-vous interrompre le suivi de ${lien.patient.nom} ?`,
       [
@@ -447,7 +448,12 @@ export const EspaceAidantScreen: React.FC = () => {
         </Pressable>
 
         <Pressable
-          onPress={() => dispatch(logout())}
+          onPress={() =>
+            confirmer('Déconnexion', 'Voulez-vous vraiment vous déconnecter ?', [
+              {text: 'Annuler', style: 'cancel'},
+              {text: 'Se déconnecter', style: 'destructive', onPress: () => dispatch(logout())},
+            ])
+          }
           style={styles.logoutBtn}
           accessibilityRole="button"
           accessibilityLabel="Se déconnecter"

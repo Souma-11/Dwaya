@@ -113,7 +113,10 @@ export function formatFreshnessLabel(verifieLeIso: string, nowMs: number = Date.
   if (diffHours <= 4) {
     return `Vérifié il y a ${diffHours} h`;
   }
-  return `Non vérifié depuis > 4 h (${diffHours} h)`;
+  if (diffHours < 48) {
+    return `Vérifié il y a ${diffHours} h`;
+  }
+  return `Vérifié il y a ${Math.floor(diffHours / 24)} jours`;
 }
 
 export function getStatusMeta(statut: StatutStock): {
