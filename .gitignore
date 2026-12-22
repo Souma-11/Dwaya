@@ -61,3 +61,6 @@ local.properties
 .metro-health-check*
 **/Pods/
 DerivedData/
+
+# Firebase Android config (cle client)
+dwaya_app/android/app/google-services.json
