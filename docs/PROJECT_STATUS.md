@@ -103,3 +103,33 @@ a development database; it resets demo data.
   and prescription field tests.
 - **Dev 4:** configure the Firebase service account and external scheduler,
   run the ≥95 % FCM campaign, record the locked-screen push proof.
+
+## Phase 3 — Déploiement HTTPS, FCM réel et validation terrain (23/12/2026)
+
+### Infrastructure & déploiement
+- **Dépôt GitHub** : `Souma-11/Dwaya`
+- **API Node.js / Express (HTTPS)** : `https://dwaya.onrender.com` (Render)
+- **Base PostgreSQL hébergée** : instance Render `dwaya_db` (schéma + seed exécutés ; rotation du mot de passe `DATABASE_URL` : [OK / À faire avant soutenance])
+- **Firebase / FCM** : projet `dwaya-b4e22`, compte de service hors Git via `FIREBASE_SERVICE_ACCOUNT_PATH` (`/etc/secrets/dwaya-firebase-adminsdk.json`), module `src/services/firebaseAdmin.ts` (`messaging.send`, FCM HTTP v1)
+- **Planificateur externe** : `cron-job.org` appelant `POST /api/internal/cron/rappels` avec l’en-tête `x-cron-secret` (`RAPPEL_SCHEDULER_ENABLED=false`) ; verrouillage atomique SQL `FOR UPDATE SKIP LOCKED` dans `src/services/rappelService.ts`
+- **Application Android** : APK release `com.dwaya.app` pointant sur `PRODUCTION_API_URL`, installé sur **Xiaomi 15T** (`adb-QSAUY5ZPZ9W4AMEY-zNtNaU`)
+
+### Validation technique FCM vérifiée (Xiaomi 15T)
+- **Composants & permissions** : `POST_NOTIFICATIONS: granted=true`, plugin `com.google.gms.google-services` actif, `FirebaseInitProvider` / `ReactNativeFirebaseMessagingService` / `FirebaseMessagingService` présents
+- **Canal Android haute importance** : `dwaya_rappels` (`mImportance=4`, son, vibration, LED) aligné entre `src/services/firebaseAdmin.ts` et `dwaya_app/src/fcm/channel.ts`
+- **Enregistrement du jeton au Login** : vérifié en base dans `fcm_tokens` (`plateforme='android'`, index unique `fcm_tokens_fcm_token_key`) et `utilisateurs.fcm_token` (`2026-12-23T14:36:42.453Z`)
+- **Envoi réel & affichage écran verrouillé** : prise `Metformine (50 mg)` prévue à `15:44:00` CET (`14:44:00Z`), `rappel_envoye_le` à `14:44:02.265Z` (écart serveur **2,3 s**), notification `Rappel de prise` confirmée via `dumpsys notification` (`channel=dwaya_rappels`, `importance=4`, `vis=PRIVATE`)
+- **Dissociation au Logout** : suppression confirmée (`0 ligne` dans `fcm_tokens` et `utilisateurs.fcm_token`)
+
+### Résultats campagne & tests terrain (Étape 10)
+- **Campagne FCM nominale (~100 rappels, cible ≥ 95 % en moins de 2 min)** : `[X / 100]` reçus (`[XX %]`), délai médian `[X s]`
+- **Doze ≥ 1 h** : `[OK / KO — délai observé]`
+- **Force Stop** (mesuré séparément) : `[comportement observé — blocage Android attendu jusqu’à réouverture]`
+- **Tests fonctionnels terrain** : GPS / OSM `[OK/KO]` · fenêtre 4 h `[OK/KO]` · ordonnance ≤ 2 Mo `[OK/KO]` · révocation aidant `[OK/KO]`
+- **Sécurité (SEC-01..05)** : `[OK/KO par scénario]`
+
+### Observations documentées pour la soutenance
+- **Premier plan Android (FCM)** : les messages contenant un bloc `notification` ne déclenchent pas de bannière système tant que `com.dwaya.app` est ouverte au premier plan (réception déléguée au callback JS `onMessage`).
+- **Confidentialité écran verrouillé** : la visibilité `vis=PRIVATE` masque le détail médical sensible tant que le téléphone n’est pas déverrouillé.
+- **Spécificités HyperOS (Xiaomi)** : vérifier `Battery saver -> No restrictions` et `Autostart` sur les appareils de test pour éviter le différé des notifications.
+- **Arbitrages fonctionnels** : ouverture d’une application de cartes externe (sans serveur OSRM auto-hébergé) et écrans simplifiés.
