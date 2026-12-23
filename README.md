@@ -2,6 +2,14 @@
 
 Dwaya réunit dans une seule app la disponibilité locale des médicaments en pharmacie, le suivi des prises et les ordonnances sécurisées, avec partage aidant et mise à jour rapide côté officine. Fini les appels et trajets inutiles face aux ruptures : un parcours fluide, fiable et humain, bâti sur **React Native**, **Node.js**, **PostgreSQL** et **OpenStreetMap**.
 
+## Principales fonctionnalités
+
+* **Disponibilité locale des médicaments** : localisation GPS et carte OpenStreetMap des pharmacies à proximité, avec ouverture de l'itinéraire dans l'application de cartes externe du téléphone (sans serveur OSRM auto-hébergé).
+* **Suivi des prises et rappels push** : planification des prises et envoi fiable de notifications via Firebase Cloud Messaging HTTP v1 (gestion de la concurrence, tentatives limitées et confidentialité écran verrouillé).
+* **Ordonnances sécurisées** : dépôt et consultation d'ordonnances avec contrôle de taille côté application et serveur.
+* **Partage aidant et révocation** : partage d'accès au suivi avec un proche aidant et révocation immédiate.
+* **Espaces par profil** : parcours adaptés pour le **patient** (ex. compte démo Salma), l'**aidant** (Karim) et le **professionnel / médecin** (Dr Sami).
+
 ## Architecture et pile technique
 
 | Composant | Technologie / Service |
@@ -13,6 +21,21 @@ Dwaya réunit dans une seule app la disponibilité locale des médicaments en ph
 | **Cartographie** | GPS / OpenStreetMap + ouverture de l'itinéraire dans l'app de cartes externe (sans serveur OSRM auto-hébergé) |
 | **Hébergement production** | Render — API HTTPS (`https://dwaya.onrender.com`) et PostgreSQL (`dwaya_db`) |
 | **Planificateur externe** | `cron-job.org` → `POST /api/internal/cron/rappels` (en-tête `x-cron-secret`) |
+
+## Structure du dépôt
+
+```text
+Dwaya/
+├── src/                    # Backend Node.js / Express (TypeScript)
+│   ├── db/                 # Schéma PostgreSQL (schema.sql) et seed
+│   ├── routes/             # Routes REST (/api/auth, métier F2-F5, cron interne)
+│   └── services/           # Logique métier (rappelService.ts, firebaseAdmin.ts, fcmTokenService.ts)
+├── dwaya_app/              # Application mobile React Native (Android)
+│   └── src/                # Constantes API, écrans, module FCM (fcm/)
+├── docs/                   # Contrat API (contrat-api-F2-F5.md) et documentation technique
+├── package.json            # Scripts et dépendances backend
+└── README.md
+```
 
 ## Prérequis et démarrage backend en local
 
@@ -28,7 +51,11 @@ npm run seed
 npm run dev
 ```
 
+*(Sous Windows PowerShell, renseignez `DATABASE_URL` et `JWT_SECRET` dans un fichier `.env` local à la racine, puis lancez `npm install`, `npm run seed` et `npm run dev`.)*
+
 `npm run seed` applique également `src/db/schema.sql` avant d'insérer les données de démonstration : l'exécution manuelle de `psql` ci-dessus est donc optionnelle.
+
+Une fois le serveur démarré, vérifiez son bon fonctionnement sur `GET http://localhost:3000/health` (ou sur la production : `https://dwaya.onrender.com/health`).
 
 > **Attention :** le seed crée des comptes locaux de démonstration (Salma, Karim, Dr Sami) et réinitialise le planning de prises du patient de démo. N'utilisez jamais ces comptes ni un secret de développement en production.
 
@@ -67,12 +94,61 @@ Les variables peuvent être définies dans un fichier `.env` local (ignoré par 
 * **Clé Firebase Admin** : montée comme fichier secret hors dépôt (ex. `/etc/secrets/dwaya-firebase-adminsdk.json`), référencée par `FIREBASE_SERVICE_ACCOUNT_PATH`
 * **Planification** : `RAPPEL_SCHEDULER_ENABLED=false` sur Render + appel régulier par `cron-job.org` sur `POST /api/internal/cron/rappels` avec l'en-tête `x-cron-secret`
 
-## Application mobile Android (`dwaya_app`)
+## Installation et exécution du frontend (`dwaya_app`)
 
-* **URL de l'API** : configurée dans `dwaya_app/src/constants/index.ts` (`PRODUCTION_API_URL`)
-* **FCM côté mobile** (`dwaya_app/src/fcm/`) : API modulaire `@react-native-firebase/messaging`, demande de permission `POST_NOTIFICATIONS` sur Android 13+ (API ≥ 33) et création du canal natif haute importance `dwaya_rappels` (`mImportance=4`, son, vibration, LED)
-* **Plugin Android** : `com.google.gms.google-services` appliqué dans `dwaya_app/android/app/build.gradle`
-* **Installation de l'APK release** : `adb install -r <chemin>\app-release.apk`
+### Prérequis
+
+* **Node.js** et **npm**
+* **JDK** et **Android SDK / Platform Tools (`adb`)** pour compiler ou installer sur Android
+* Un émulateur Android ou un smartphone Android physique avec le **débogage USB** activé
+
+### 1. Installer les dépendances
+
+```bash
+cd dwaya_app
+npm install
+```
+
+### 2. Configurer Firebase et l'URL de l'API
+
+* **Configuration Firebase client** : placer le fichier `google-services.json` (hors Git) du projet `dwaya-b4e22` (package `com.dwaya.app`) dans `dwaya_app/android/app/google-services.json`. Le plugin `com.google.gms.google-services` est déjà appliqué dans `dwaya_app/android/app/build.gradle`.
+* **URL de l'API** : vérifier `PRODUCTION_API_URL` dans `dwaya_app/src/constants/index.ts` (elle pointe vers `https://dwaya.onrender.com/api` pour la production ; l'adapter si vous ciblez un serveur backend local).
+* **FCM côté mobile** (`dwaya_app/src/fcm/`) : API modulaire `@react-native-firebase/messaging`, demande de permission `POST_NOTIFICATIONS` sur Android 13+ (API ≥ 33) et création du canal natif haute importance `dwaya_rappels` (`mImportance=4`, son, vibration, LED).
+
+### 3. Lancer en mode développement
+
+Depuis `dwaya_app/` :
+
+```bash
+# Terminal 1 : serveur Metro
+npm start
+
+# Terminal 2 : compilation et lancement sur émulateur ou téléphone Android
+npm run android
+```
+
+### 4. Compiler l'APK release
+
+Depuis `dwaya_app/android/` :
+
+```bash
+# Linux / macOS
+./gradlew assembleRelease
+
+# Windows (PowerShell)
+.\gradlew.bat assembleRelease
+```
+
+L'APK release autonome est généré dans `dwaya_app/android/app/build/outputs/apk/release/app-release.apk`.
+
+### 5. Installer et tester l'APK fonctionnel
+
+* **Téléchargement direct** : récupérer `app-release.apk` depuis les [Releases GitHub du dépôt](https://github.com/Souma-11/Dwaya/releases).
+* **Installation via `adb`** :
+  ```bash
+  adb install -r <chemin>\app-release.apk
+  ```
+* **Premier lancement** : autoriser la **localisation GPS** et les **notifications** (Android 13+). Sur l'hébergement gratuit Render, le premier appel peut prendre quelques secondes si le service sort de veille : ouvrir `https://dwaya.onrender.com/health` permet de le réveiller immédiatement.
 
 ### Comportements attendus à connaître
 
